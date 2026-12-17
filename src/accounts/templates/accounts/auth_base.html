@@ -1,0 +1,55 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Spoilage Predictor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'monitor/css/app.css' %}?v={{ asset_v }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231f7a4d'/><path d='M16 8c4 0 7 3 7 7.5S19.5 24 16 24s-7-4-7-8.5S12 8 16 8z' fill='white'/></svg>">
+</head>
+<body class="auth-page">
+<div class="auth-split">
+  <aside class="auth-aside">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 6c3.6 0 6 2.7 6 6.4S15.2 20 12 20s-6-3.9-6-7.6S8.4 6 12 6z" fill="#fff"/><path d="M12 6c0-1.6 1-3 2.6-3.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </span>
+      <span><span class="brand-name">Spoilage Predictor</span><br><span class="brand-sub">Group 5 · IoT</span></span>
+    </div>
+    <div>
+      <h2>Know what to <em>sell first</em>, before it spoils.</h2>
+      <p class="lead">Sensors in the storage box watch every batch around the clock and predict how many days each one has left.</p>
+      <ul class="feature-list">
+        <li><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+          <div><b>Live conditions</b><span>Temperature, humidity, gas and weight every minute.</span></div></li>
+        <li><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+          <div><b>Days-left prediction</b><span>A sell-first list ranked by remaining shelf life.</span></div></li>
+        <li><span class="fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg></span>
+          <div><b>Early alerts</b><span>Spoilage, heat and handling problems flagged as they happen.</span></div></li>
+      </ul>
+    </div>
+    <div class="foot">ESP32 · DHT22 · MQ-135 · HX711 · MC-38 &nbsp;·&nbsp; Ubiquitous Computing &amp; IoT</div>
+  </aside>
+
+  <main class="auth-main">
+    <div class="auth-wrap">
+      <div class="auth-mobile-brand brand" style="color:var(--text)">
+        <span class="brand-mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 6c3.6 0 6 2.7 6 6.4S15.2 20 12 20s-6-3.9-6-7.6S8.4 6 12 6z" fill="#fff"/></svg></span>
+        <span class="brand-name">Spoilage Predictor</span>
+      </div>
+      <section class="card auth-card">
+        {% block back %}{% endblock %}
+        <h1>{% block heading %}{% endblock %}</h1>
+        <p class="auth-sub">{% block subtitle %}{% endblock %}</p>
+        {% block content %}{% endblock %}
+      </section>
+      <div class="auth-foot">{% block foot %}{% endblock %}</div>
+    </div>
+  </main>
+</div>
+{% include "monitor/_toasts.html" %}
+<script src="{% static 'monitor/js/app.js' %}?v={{ asset_v }}"></script>
+</body>
+</html>
