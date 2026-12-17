@@ -1,0 +1,46 @@
+{% extends "monitor/base.html" %}
+{% block title %}My profile{% endblock %}
+{% block back %}{% url 'monitor:dashboard' as back_url %}{% include "monitor/_back.html" with url=back_url %}{% endblock %}
+{% block heading %}My profile{% endblock %}
+{% block subtitle %}Your account details and password{% endblock %}
+{% block content %}
+<div class="form-page">
+  <div class="form">
+    <form method="post" class="card">{% csrf_token %}
+      <input type="hidden" name="form" value="profile">
+      <div class="form-section">
+        <div><h3>Profile</h3><p>How your name appears to others.</p></div>
+        <div class="form">
+          <div class="field"><label>Username</label><input value="{{ user.username }}" disabled><div class="help">Usernames can't be changed.</div></div>
+          <div class="form-row">
+            {% include "accounts/_field.html" with field=profile_form.first_name %}
+            {% include "accounts/_field.html" with field=profile_form.last_name %}
+          </div>
+          {% include "accounts/_field.html" with field=profile_form.email %}
+        </div>
+      </div>
+      <div class="form-footer"><button class="btn btn-primary">Save details</button></div>
+    </form>
+    <form method="post" class="card">{% csrf_token %}
+      <input type="hidden" name="form" value="password">
+      <div class="form-section">
+        <div><h3>Password</h3><p>Use at least 8 characters. Avoid common words.</p></div>
+        <div class="form">{% for field in password_form %}{% include "accounts/_field.html" %}{% endfor %}</div>
+      </div>
+      <div class="form-footer"><button class="btn btn-primary">Change password</button></div>
+    </form>
+  </div>
+  <aside>
+    <section class="card profile-card">
+      <span class="avatar lg">{{ user.get_full_name|default:user.username|first|upper }}</span>
+      <div><b style="font-size:15px">{{ user.get_full_name|default:user.username }}</b><div class="muted">@{{ user.username }}</div></div>
+      {% if user.is_staff %}<span class="pill info">Admin</span>{% else %}<span class="pill neutral">User</span>{% endif %}
+      <dl class="dl">
+        <div><dt>Email</dt><dd>{{ user.email|default:"—" }}</dd></div>
+        <div><dt>Joined</dt><dd>{{ user.date_joined|date:"d M Y" }}</dd></div>
+        <div><dt>Last login</dt><dd>{{ user.last_login|date:"d M Y, H:i"|default:"—" }}</dd></div>
+      </dl>
+    </section>
+  </aside>
+</div>
+{% endblock %}

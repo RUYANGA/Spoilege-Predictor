@@ -1,0 +1,38 @@
+<div class="form-section">
+  <div class="section-intro">
+    <span class="section-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+    <div><h3>{% if creating %}2. {% endif %}Access</h3><p>Choose what this person can do in the dashboard.</p></div>
+  </div>
+  <div class="form">
+    <div class="field">
+      <label>Role</label>
+      <div class="role-grid">
+        {% for radio in form.role %}
+        <label class="role-card">
+          {{ radio.tag }}
+          <span class="role-icon">
+            {% if radio.data.value == "admin" %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+            {% else %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            {% endif %}
+          </span>
+          <b>{% if radio.data.value == "admin" %}Admin{% else %}User{% endif %}</b>
+          <ul class="role-perms">
+            <li>View dashboard &amp; charts</li>
+            <li>Manage batches &amp; alerts</li>
+            <li class="{% if radio.data.value != 'admin' %}no{% endif %}">Manage users</li>
+          </ul>
+          <span class="role-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
+        </label>
+        {% endfor %}
+      </div>
+      {% if form.role.help_text %}<div class="help">{{ form.role.help_text }}</div>{% endif %}
+      {% for e in form.role.errors %}<div class="error">{{ e }}</div>{% endfor %}
+    </div>
+    <label class="toggle-row">
+      <div><b>Active account</b><span>{% if form.is_active.field.disabled %}{{ form.is_active.help_text }}{% else %}Turn off to block login. Their history is kept.{% endif %}</span></div>
+      <span class="toggle">{{ form.is_active }}<i></i></span>
+    </label>
+  </div>
+</div>

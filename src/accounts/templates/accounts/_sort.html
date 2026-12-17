@@ -1,0 +1,1 @@
+<a class="sort-link" href="?{% if q %}q={{ q|urlencode }}&{% endif %}show={{ show }}&sort={% if sort == key %}-{{ key }}{% else %}{{ key }}{% endif %}">{{ label }}{% if sort == key %}<span class="arrow">▲</span>{% elif sort == "-"|add:key %}<span class="arrow">▼</span>{% endif %}</a>

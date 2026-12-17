@@ -1,0 +1,15 @@
+{% extends "accounts/auth_base.html" %}
+{% block title %}Log in{% endblock %}
+{% block heading %}Log in to your account{% endblock %}
+{% block subtitle %}Welcome back. Enter your details to continue.{% endblock %}
+{% block content %}
+<form method="post" class="form">{% csrf_token %}
+  {% if form.non_field_errors %}
+    <div class="message error">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
+  {% endif %}
+  {% for field in form %}{% include "accounts/_field.html" %}{% endfor %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="btn btn-primary btn-block">Log in</button>
+</form>
+{% endblock %}
+{% block foot %}No account yet? <a href="{% url 'accounts:register' %}">Create one</a>{% endblock %}

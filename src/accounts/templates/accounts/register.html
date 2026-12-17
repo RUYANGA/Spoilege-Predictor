@@ -1,0 +1,23 @@
+{% extends "accounts/auth_base.html" %}
+{% block title %}Create account{% endblock %}
+{% block heading %}Create your account{% endblock %}
+{% block subtitle %}Start monitoring your produce in under a minute.{% endblock %}
+{% block back %}{% url 'accounts:login' as back_url %}{% include "monitor/_back.html" with url=back_url label="log in" %}{% endblock %}
+{% block content %}
+<form method="post" class="form">{% csrf_token %}
+  {% if form.non_field_errors %}
+    <div class="message error">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
+  {% endif %}
+  {% include "accounts/_field.html" with field=form.username %}
+  <div class="form-row">
+    {% include "accounts/_field.html" with field=form.first_name %}
+    {% include "accounts/_field.html" with field=form.last_name %}
+  </div>
+  {% include "accounts/_field.html" with field=form.email %}
+  {% include "accounts/_field.html" with field=form.password1 %}
+  {% include "accounts/_field.html" with field=form.password2 %}
+  <div class="help muted">At least 8 characters, not too common and not only numbers.</div>
+  <button class="btn btn-primary btn-block">Create account</button>
+</form>
+{% endblock %}
+{% block foot %}Already have an account? <a href="{% url 'accounts:login' %}">Log in</a>{% endblock %}

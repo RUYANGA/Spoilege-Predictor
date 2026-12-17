@@ -42,6 +42,18 @@ python manage.py seed_demo --reset
 python manage.py runserver 0.0.0.0:8000
 ```
 
+**Accounts:** every page needs a login. Open the dashboard, click **Create one** and register.
+The **first account you create becomes the admin**. Admins get a **Users** page where they can:
+
+* **add** users (with a password and a role), **edit** their details, and **reset** their password;
+* **activate / deactivate** accounts (deactivated users can't log in, their history is kept);
+* **make admin / change to user**, and **delete** accounts;
+* search, filter (admins, users, deactivated), sort and page through users, and select several users
+  to activate, deactivate, change role or delete them in one go.
+
+You can't change your own role or status or delete yourself, and the last active admin can't be removed.
+Everyone can edit their details and password under **My profile**. The ESP32 endpoint
+(`/api/readings/`) does not need a login; it uses the API key.
 
 ## 2. Pages
 
@@ -118,6 +130,7 @@ Required fields are `batch_id`, `temp_c`, `humidity` and `gas_index`. `ts` is op
 spoilage_predictor/
 ├── src/
 │   ├── config/                 Django settings and root URLs
+│   ├── accounts/               register, login, profile, user management
 │   ├── monitor/
 │   │   ├── models.py           Device, Batch, Reading, Alert
 │   │   ├── services.py         classification, rules C1–C5, prediction, alerts, ingest

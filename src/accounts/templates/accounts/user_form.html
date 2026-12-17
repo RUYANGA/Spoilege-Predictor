@@ -1,0 +1,240 @@
+{% extends "monitor/base.html" %}
+{% block title %}{% if creating %}Add user{% else %}Edit {{ target.username }}{% endif %}{% endblock %}
+{% block back %}{% url 'accounts:users' as back_url %}{% include "monitor/_back.html" with url=back_url label="Users" %}{% endblock %}
+{% block heading %}{% if creating %}Add a new user{% else %}{{ target.get_full_name|default:target.username }}{% endif %}{% endblock %}
+{% block subtitle %}{% if creating %}Create an account, choose a role and set a starting password{% else %}@{{ target.username }} · {% if target.is_staff %}Admin{% else %}User{% endif %} · {% if target.is_active %}Active{% else %}Deactivated{% endif %}{% endif %}{% endblock %}
+{% block actions %}
+  {% if creating %}
+  <a class="btn" href="{% url 'accounts:users' %}">Cancel</a>
+  <button class="btn btn-primary" form="user-form">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Create user</button>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <div class="form">
+    <form method="post" class="card" id="user-form" novalidate>{% csrf_token %}
+      <input type="hidden" name="form" value="details">
+      {% if form.non_field_errors %}
+        <div style="padding:16px 20px 0">{% for e in form.non_field_errors %}<div class="message error">{{ e }}</div>{% endfor %}</div>
+      {% elif form.errors %}
+        <div style="padding:16px 20px 0"><div class="message error">Please fix the highlighted fields below.</div></div>
+      {% endif %}
+
+      <div class="form-section">
+        <div class="section-intro">
+          <span class="section-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+          <div><h3>{% if creating %}1. {% endif %}Profile</h3><p>Who this person is and how they log in.</p></div>
+        </div>
+        <div class="form">
+          <div class="form-row">
+            {% include "accounts/_field.html" with field=form.first_name %}
+            {% include "accounts/_field.html" with field=form.last_name %}
+          </div>
+          {% include "accounts/_field.html" with field=form.username show_help=True %}
+          {% include "accounts/_field.html" with field=form.email %}
+        </div>
+      </div>
+
+      {% include "accounts/_role_access.html" %}
+
+      {% if creating %}
+      <div class="form-section">
+        <div class="section-intro">
+          <span class="section-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></span>
+          <div><h3>3. Password</h3><p>Generate a strong one, then share it with the person securely.</p></div>
+        </div>
+        <div class="form" data-pw-tools>
+          <div class="pw-actions">
+            <button type="button" class="btn btn-sm" data-generate>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Generate strong password</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-copy-pw hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg><span>Copy</span></button>
+          </div>
+          {% include "accounts/_field.html" with field=form.password1 %}
+          <div class="strength" data-strength><div class="strength-bar"><i></i><i></i><i></i><i></i></div><span>8+ characters, mixing letters, numbers and symbols.</span></div>
+          {% include "accounts/_field.html" with field=form.password2 %}
+          <div class="match" data-match hidden></div>
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="form-footer">
+        <a class="btn" href="{% url 'accounts:users' %}">Cancel</a>
+        <button class="btn btn-primary">{% if creating %}Create user{% else %}Save changes{% endif %}</button>
+      </div>
+    </form>
+
+    {% if not creating %}
+    <form method="post" class="card" id="password">{% csrf_token %}
+      <input type="hidden" name="form" value="password">
+      <div class="form-section">
+        <div class="section-intro">
+          <span class="section-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></span>
+          <div><h3>Reset password</h3><p>Set a new password for {{ target.username }}. Their current password stops working.</p></div>
+        </div>
+        <div class="form" data-pw-tools>
+          <div class="pw-actions">
+            <button type="button" class="btn btn-sm" data-generate>Generate strong password</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-copy-pw hidden><span>Copy</span></button>
+          </div>
+          {% for field in pw_form %}{% include "accounts/_field.html" %}{% endfor %}
+          <div class="match" data-match hidden></div>
+        </div>
+      </div>
+      <div class="form-footer">
+        <button class="btn btn-primary" data-confirm="{{ target.username }} will need the new password to log in." data-confirm-title="Reset password?" data-confirm-ok="Reset password">Reset password</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+
+  <aside class="form sticky-aside">
+    {% if creating %}
+    <section class="card profile-card preview-card">
+      <div class="preview-label">Preview</div>
+      <span class="avatar lg" data-pv-avatar>?</span>
+      <div><b style="font-size:15px" data-pv-name>New user</b><div class="muted" data-pv-user>@username</div></div>
+      <div style="display:flex;gap:6px">
+        <span class="pill neutral" data-pv-role>User</span>
+        <span class="pill fresh" data-pv-status>Active</span>
+      </div>
+      <dl class="dl">
+        <div><dt>Email</dt><dd data-pv-email>—</dd></div>
+        <div><dt>Can manage users</dt><dd data-pv-manage>No</dd></div>
+      </dl>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>What happens next</h2></div>
+      <ol class="steps">
+        <li><b>The account is created</b><span>It appears in the Users list straight away.</span></li>
+        <li><b>Share the login details</b><span>Send the username and password privately (not in a group chat).</span></li>
+        <li><b>They change the password</b><span>Under My profile after their first login.</span></li>
+      </ol>
+    </section>
+    {% else %}
+    <section class="card profile-card">
+      <span class="avatar lg">{{ target.get_full_name|default:target.username|first|upper }}</span>
+      <div><b style="font-size:15px">{{ target.get_full_name|default:target.username }}</b><div class="muted">{{ target.email|default:"No email" }}</div></div>
+      <div style="display:flex;gap:6px">
+        {% if target.is_staff %}<span class="pill info">Admin</span>{% else %}<span class="pill neutral">User</span>{% endif %}
+        {% if target.is_active %}<span class="pill fresh">Active</span>{% else %}<span class="pill spoiling">Deactivated</span>{% endif %}
+      </div>
+      <dl class="dl">
+        <div><dt>Joined</dt><dd>{{ target.date_joined|date:"d M Y" }}</dd></div>
+        <div><dt>Last login</dt><dd>{% if target.last_login %}{{ target.last_login|date:"d M Y, H:i" }}{% else %}Never{% endif %}</dd></div>
+        <div><dt>User ID</dt><dd>#{{ target.pk }}</dd></div>
+      </dl>
+    </section>
+
+    {% if not is_self %}
+    <section class="card">
+      <div class="card-head"><h2>Quick actions</h2></div>
+      <form method="post" action="{% url 'accounts:user_action' target.pk %}" class="card-body form" style="gap:8px">{% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        {% if target.is_active %}
+          <button class="btn" name="action" value="deactivate" data-confirm="{{ target.username }} won't be able to log in until you activate the account again." data-confirm-title="Deactivate user?" data-confirm-ok="Deactivate">Deactivate account</button>
+        {% else %}
+          <button class="btn" name="action" value="activate">Activate account</button>
+        {% endif %}
+        {% if target.is_staff %}
+          <button class="btn" name="action" value="demote">Change to user</button>
+        {% else %}
+          <button class="btn" name="action" value="promote" data-confirm="{{ target.username }} will be able to manage all users." data-confirm-title="Make admin?" data-confirm-ok="Make admin">Make admin</button>
+        {% endif %}
+      </form>
+    </section>
+
+    <section class="card danger-zone">
+      <div class="card-head"><h2>Delete user</h2></div>
+      <div class="card-body form" style="gap:12px">
+        <p class="muted" style="margin:0">Permanently remove this account. This cannot be undone. To keep the history, deactivate it instead.</p>
+        <form method="post" action="{% url 'accounts:user_action' target.pk %}">{% csrf_token %}
+          <button class="btn btn-solid-danger" name="action" value="delete" data-danger style="width:100%"
+                  data-confirm="{{ target.get_full_name|default:target.username }} (@{{ target.username }}) will be permanently deleted." data-confirm-title="Delete user?" data-confirm-ok="Delete user">Delete user</button>
+        </form>
+      </div>
+    </section>
+    {% else %}
+    <section class="card"><div class="card-body muted">This is your account. You can't change your own role or status, or delete yourself.</div></section>
+    {% endif %}
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+
+  /* ---- live preview (add user) ---- */
+  const form = $("#user-form");
+  if (form && $("[data-pv-name]")) {
+    const v = (n) => (form.elements[n]?.value || "").trim();
+    const update = () => {
+      const full = [v("first_name"), v("last_name")].filter(Boolean).join(" ");
+      const admin = form.querySelector("input[name=role]:checked")?.value === "admin";
+      const active = form.elements["is_active"]?.checked;
+      $("[data-pv-name]").textContent = full || v("username") || "New user";
+      $("[data-pv-user]").textContent = "@" + (v("username") || "username");
+      $("[data-pv-avatar]").textContent = (full || v("username") || "?").charAt(0).toUpperCase();
+      $("[data-pv-email]").textContent = v("email") || "—";
+      $("[data-pv-role]").textContent = admin ? "Admin" : "User";
+      $("[data-pv-role]").className = "pill " + (admin ? "info" : "neutral");
+      $("[data-pv-status]").textContent = active ? "Active" : "Deactivated";
+      $("[data-pv-status]").className = "pill " + (active ? "fresh" : "spoiling");
+      $("[data-pv-manage]").textContent = admin ? "Yes" : "No";
+    };
+    form.addEventListener("input", update); form.addEventListener("change", update); update();
+  }
+
+  /* ---- password tools: generate, copy, strength, match ---- */
+  const score = (p) => {
+    let s = 0;
+    if (p.length >= 8) s++; if (p.length >= 12) s++;
+    if (/[a-z]/.test(p) && /[A-Z]/.test(p)) s++;
+    if (/\d/.test(p) && /[^A-Za-z0-9]/.test(p)) s++;
+    return Math.min(s, 4);
+  };
+  const LABELS = ["Too short", "Weak", "Fair", "Good", "Strong"];
+  document.querySelectorAll("[data-pw-tools]").forEach((box) => {
+    const [p1, p2] = box.querySelectorAll("input[type=password], input.pw-revealed");
+    const strength = box.querySelector("[data-strength]"), match = box.querySelector("[data-match]");
+    const copyBtn = box.querySelector("[data-copy-pw]");
+    const refresh = () => {
+      if (strength) {
+        const s = p1.value ? score(p1.value) : -1;
+        strength.dataset.level = s;
+        strength.querySelector("span").textContent = s < 0 ? "8+ characters, mixing letters, numbers and symbols." : `Strength: ${LABELS[s]}`;
+      }
+      if (match && p2) {
+        match.hidden = !p2.value;
+        const ok = p1.value === p2.value;
+        match.className = "match " + (ok ? "ok" : "bad");
+        match.textContent = ok ? "✓ Passwords match" : "Passwords don't match yet";
+      }
+    };
+    [p1, p2].forEach((i) => i && i.addEventListener("input", refresh));
+    box.querySelector("[data-generate]")?.addEventListener("click", () => {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?";
+      const rnd = crypto.getRandomValues(new Uint32Array(14));
+      let pw = Array.from(rnd, (n) => chars[n % chars.length]).join("");
+      if (!/\d/.test(pw)) pw = pw.slice(0, -1) + "7";
+      if (!/[!@#$%&*?]/.test(pw)) pw = pw.slice(0, -2) + "#" + pw.slice(-1);
+      [p1, p2].forEach((i) => { if (!i) return; i.value = pw; i.type = "text"; });
+      box.querySelectorAll(".pw-toggle").forEach((b) => (b.textContent = "Hide"));
+      if (copyBtn) copyBtn.hidden = false;
+      refresh();
+    });
+    copyBtn?.addEventListener("click", () => {
+      navigator.clipboard?.writeText(p1.value).then(() => {
+        const t = copyBtn.querySelector("span"); t.textContent = "Copied"; setTimeout(() => (t.textContent = "Copy"), 1400);
+      });
+    });
+    refresh();
+  });
+})();
+</script>
+{% endblock %}

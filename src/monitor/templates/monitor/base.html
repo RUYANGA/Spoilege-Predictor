@@ -48,6 +48,26 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
         Device &amp; API</a>
     </nav>
+    <div class="nav-label">Account</div>
+    <nav class="nav">
+      {% if user.is_staff %}
+      <a href="{% url 'accounts:users' %}" class="{% if page == 'users' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/></svg>
+        Users</a>
+      {% endif %}
+      <a href="{% url 'accounts:profile' %}" class="{% if page == 'profile' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        My profile</a>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="user-box">
+        <span class="avatar">{{ user.username|first|upper }}</span>
+        <div class="who"><b>{{ user.get_full_name|default:user.username }}</b><span>{% if user.is_staff %}Admin{% else %}User{% endif %}</span></div>
+        <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}
+          <button title="Log out" aria-label="Log out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg></button>
+        </form>
+      </div>
+    </div>
   </aside>
 
   <main class="main" id="main">
