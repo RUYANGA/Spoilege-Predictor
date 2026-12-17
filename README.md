@@ -148,6 +148,21 @@ spoilage_predictor/
     └── simulate.bat / simulate.sh   fake ESP32
 ```
 
+## Email alerts
+
+Every new alert is emailed to all **active admins who have an email address**, one personal email each
+(severity, the problem, the recommended action, the latest readings and a button to open the batch).
+The same problem is emailed at most once every 6 hours. Loading demo data never sends emails.
+
+1. Copy `.env.example` to `.env` (next to `manage.py`) and fill in your SMTP settings.
+   For Gmail, turn on 2-Step Verification and create an **App password**; use it as `EMAIL_HOST_PASSWORD`.
+2. Restart the server.
+3. As an admin, open **Device & API → Email alerts → Send test email**.
+
+Without `EMAIL_HOST`, emails are printed in the server terminal instead of being sent.
+`ALERT_EMAIL_MIN_LEVEL` (`info`, `warning`, `critical`) chooses which alerts are emailed.
+`.env` is ignored by git, so the password is never committed.
+
 ## Settings
 
 You can override these with environment variables: `DJANGO_SECRET_KEY`, `DJANGO_DEBUG` (0/1),

@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from . import services
+from . import notifications, services
 from .forms import BatchForm
 from .models import Alert, Batch, Device, Reading
 
@@ -165,7 +165,30 @@ def device_page(request):
         "page": "device", "devices": devices, "host": host,
         "api_key": settings.DEVICE_API_KEY, "sample_json": json.dumps(sample, indent=2),
         "total_readings": Reading.objects.count(),
+        "email": {
+            "smtp": bool(settings.EMAIL_HOST), "host": settings.EMAIL_HOST, "sender": settings.DEFAULT_FROM_EMAIL,
+            "enabled": settings.ALERT_EMAILS_ENABLED, "min_level": settings.ALERT_EMAIL_MIN_LEVEL,
+            "recipients": notifications.admin_recipients(),
+        },
     })
+
+
+@require_POST
+def alert_email_test(request):
+    """Admins: send a sample alert email to themselves to check the email settings."""
+    if not request.user.is_staff:
+        return redirect("monitor:device")
+    if not request.user.email:
+        messages.error(request, "Add an email address under My profile first.")
+        return redirect("monitor:device")
+    try:
+        notifications.send_test_email(request.user)
+    except Exception as exc:  # show SMTP problems instead of crashing
+        messages.error(request, f"Could not send the test email: {exc}")
+    else:
+        where = "your inbox" if settings.EMAIL_HOST else "the server terminal (no EMAIL_HOST set)"
+        messages.success(request, f"Test email sent to {request.user.email}. Check {where}.")
+    return redirect("monitor:device")
 
 
 # ======================= JSON API =======================

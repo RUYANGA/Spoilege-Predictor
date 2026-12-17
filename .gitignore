@@ -5,3 +5,5 @@ db.sqlite3
 .demo_loaded
 staticfiles/
 ml/*.joblib
+.env
+*.sqlite3-journal
