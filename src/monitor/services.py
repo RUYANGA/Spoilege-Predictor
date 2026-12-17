@@ -10,6 +10,7 @@ from django.db.models import Avg, Sum
 from django.utils import timezone
 
 from .models import Alert, Batch, Device, Reading
+from .notifications import notify_new_alert
 
 # ---------------- thresholds (tune after testing the real modules) ----------------
 TEMP_COOL, TEMP_WARM = 15, 25            # °C
@@ -197,7 +198,8 @@ def _raise_alert(batch, kind, level, title, message, now):
         batch=batch, kind=kind, resolved=False, created_at__gte=now - timedelta(hours=6)
     ).exists()
     if not recent:
-        Alert.objects.create(batch=batch, kind=kind, level=level, title=title, message=message, created_at=now)
+        alert = Alert.objects.create(batch=batch, kind=kind, level=level, title=title, message=message, created_at=now)
+        notify_new_alert(alert)
 
 
 def evaluate_alerts(batch, reading, result=None):

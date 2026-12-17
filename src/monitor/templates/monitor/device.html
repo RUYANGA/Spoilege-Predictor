@@ -28,6 +28,30 @@
   </div>
 </section>
 
+<section class="card">
+  <div class="card-head">
+    <div><h2>Email alerts</h2><div class="hint">Every new alert is emailed to the active admins</div></div>
+    {% if user.is_staff %}
+    <form method="post" action="{% url 'monitor:alert_email_test' %}">{% csrf_token %}
+      <button class="btn btn-sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z" opacity="0"/><path d="M22 6l-10 7L2 6"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg>Send test email</button>
+    </form>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    <div class="kv"><span>Status</span>
+      {% if not email.enabled %}<span class="pill neutral">Turned off</span>
+      {% elif email.smtp %}<span class="pill fresh">Sending via {{ email.host }}</span>
+      {% else %}<span class="pill ripe">Test mode · printed in the server terminal</span>{% endif %}</div>
+    <div class="kv"><span>From</span><b>{{ email.sender }}</b></div>
+    <div class="kv"><span>Alerts emailed</span><b>{% if email.min_level == "critical" %}Critical only{% elif email.min_level == "warning" %}Warning and critical{% else %}All alerts{% endif %}</b></div>
+    <div class="kv"><span>Recipients</span>
+      <b>{% for u in email.recipients %}{{ u.get_full_name|default:u.username }} &lt;{{ u.email }}&gt;{% if not forloop.last %}, {% endif %}{% empty %}<span class="muted" style="font-weight:500">No admin has an email address yet</span>{% endfor %}</b></div>
+    {% if not email.smtp %}
+    <p class="muted" style="margin:12px 0 0;font-size:12.5px">To send real emails, copy <code>.env.example</code> to <code>.env</code> next to <code>manage.py</code>, fill in the SMTP settings (for Gmail use an App password) and restart the server.</p>
+    {% endif %}
+  </div>
+</section>
+
 <section class="grid grid-halves">
   <div class="card">
     <div class="card-head"><h2>ESP32 settings</h2><button class="btn btn-sm" data-copy="#fw">Copy</button></div>

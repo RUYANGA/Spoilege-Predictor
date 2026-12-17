@@ -12,6 +12,7 @@ urlpatterns = [
     path("alerts/", views.alert_list, name="alerts"),
     path("alerts/<int:pk>/resolve/", views.alert_resolve, name="alert_resolve"),
     path("device/", views.device_page, name="device"),
+    path("device/test-email/", views.alert_email_test, name="alert_email_test"),
     # JSON API
     path("api/readings/", views.api_readings, name="api_readings"),
     path("api/status/", views.api_status, name="api_status"),

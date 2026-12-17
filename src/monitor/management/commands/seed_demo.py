@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from monitor import services
 from monitor.models import Alert, Batch, Device, Reading
+from monitor.notifications import suppress_alert_emails
 from monitor.simulation import VirtualBox, spoil_days_for
 
 STEP_MIN = 5  # one stored point every 5 minutes keeps the demo database small
@@ -52,6 +53,10 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **opts):
+        with suppress_alert_emails():  # demo alerts must not email the admins
+            self._handle(**opts)
+
+    def _handle(self, **opts):
         if opts["reset"]:
             Alert.objects.all().delete()
             Reading.objects.all().delete()
