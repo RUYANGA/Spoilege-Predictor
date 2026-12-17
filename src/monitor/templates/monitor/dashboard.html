@@ -1,0 +1,168 @@
+{% extends "monitor/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Dashboard{% endblock %}
+{% block subtitle %}Live view of every batch in storage, sorted by what to sell first{% endblock %}
+{% block actions %}
+  <span class="live"><span class="dot pulse" id="live-dot"></span><span id="live-text">Connecting…</span></span>
+  <a class="btn btn-primary" href="{% url 'monitor:batches' %}#new">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New batch</a>
+{% endblock %}
+
+{% block content %}
+<section class="kpis">
+  <div class="card kpi">
+    <div class="kpi-top">In storage <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/></svg></span></div>
+    <div class="kpi-value" id="k-active">—</div><div class="kpi-foot" id="k-active-foot">&nbsp;</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Sell today <span class="kpi-icon bad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span></div>
+    <div class="kpi-value" id="k-today">—</div><div class="kpi-foot">≤ 1 day left</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Sell first <span class="kpi-icon warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M7 12h10M10 18h4"/></svg></span></div>
+    <div class="kpi-value" id="k-first">—</div><div class="kpi-foot">Ripe batches</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Temperature <span class="kpi-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 14.8V4a2 2 0 10-4 0v10.8a4 4 0 104 0z"/></svg></span></div>
+    <div class="kpi-value" id="k-temp">—</div><div class="kpi-foot" id="k-temp-foot">&nbsp;</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Humidity <span class="kpi-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.7l5.7 5.6a8 8 0 11-11.4 0z"/></svg></span></div>
+    <div class="kpi-value" id="k-hum">—</div><div class="kpi-foot" id="k-hum-foot">&nbsp;</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Open alerts <span class="kpi-icon bad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg></span></div>
+    <div class="kpi-value" id="k-alerts">—</div><div class="kpi-foot" id="k-alerts-foot">&nbsp;</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div><h2>Sell-first list</h2><div class="hint">Batches ranked by predicted days left · refreshes every 15 s</div></div>
+    <a class="btn btn-sm" href="{% url 'monitor:batches' %}">All batches</a>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr>
+        <th>#</th><th>Batch</th><th>Days left</th><th>State</th><th>Action</th>
+        <th>Gas index</th><th>Weight lost</th><th>Temp</th><th>Updated</th>
+      </tr></thead>
+      <tbody id="sell-rows"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid grid-2">
+  <div class="card">
+    <div class="card-head">
+      <div><h2>Gas index trend</h2><div class="hint">Last 72 h · rises as produce ripens and rots</div></div>
+      <div class="hint"><span class="pill ripe plain">1.3 ripening</span> <span class="pill spoiling plain">2.0 spoiling</span></div>
+    </div>
+    <div class="card-body"><div class="chart-box tall"><canvas id="gas-chart"></canvas></div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>Latest alerts</h2><a class="btn btn-sm" href="{% url 'monitor:alerts' %}">View all</a></div>
+    <div class="alert-list" id="alert-feed"></div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>How the system works</h2><span class="hint">One loop, every minute, 24 hours a day</span></div>
+  <div class="flow">
+    <div class="flow-step"><div class="n">01 · Sense</div><b>4 sensors</b><p>Air, gas, weight and lid openings inside the box.</p></div>
+    <div class="flow-step"><div class="n">02 · Classify</div><b>On the ESP32</b><p>Raw values become units and classes at the box.</p></div>
+    <div class="flow-step"><div class="n">03 · Send</div><b id="flow-send">1 record / min</b><p>Over WiFi to this server, buffered when offline.</p></div>
+    <div class="flow-step"><div class="n">04 · Predict</div><b>Days left</b><p>The model forecasts each batch from its time series.</p></div>
+    <div class="flow-step"><div class="n">05 · Act</div><b>Sell-first + alerts</b><p>The dashboard ranks batches and raises alerts.</p></div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const detailUrl = (id) => `{% url 'monitor:batch_detail' 0 %}`.replace("/0/", `/${id}/`);
+  let gasChart;
+
+  function renderKpis(k) {
+    $("k-active").textContent = k.active;
+    $("k-active-foot").textContent = `${k.devices_online}/${k.devices_total} box${k.devices_total === 1 ? "" : "es"} online`;
+    $("k-today").textContent = k.sell_today;
+    $("k-first").textContent = k.sell_first;
+    $("k-temp").innerHTML = k.avg_temp === null ? "—" : `${k.avg_temp}<small>°C</small>`;
+    $("k-temp-foot").textContent = k.avg_temp > 25 ? `Warm · ${k.warm_batches} above 25 °C` : k.avg_temp !== null && k.avg_temp < 15 ? "Cool · below 15 °C" : "In range · 15–25 °C";
+    $("k-hum").innerHTML = k.avg_humidity === null ? "—" : `${k.avg_humidity}<small>% RH</small>`;
+    $("k-hum-foot").textContent = k.avg_humidity > 85 ? "Humid · mould risk" : "In range · 60–85%";
+    $("k-alerts").textContent = k.open_alerts;
+    $("k-alerts-foot").textContent = k.critical_alerts ? `${k.critical_alerts} critical` : "None critical";
+  }
+
+  function renderRows(batches) {
+    const body = $("sell-rows");
+    if (!batches.length) {
+      body.innerHTML = `<tr><td colspan="9">${SP.emptyState("No batches in storage. Add one, or run the simulator.")}</td></tr>`;
+      return;
+    }
+    body.innerHTML = batches.map((b, i) => `
+      <tr class="clickable" onclick="location.href='${detailUrl(b.id)}'">
+        <td><span class="rank">${i + 1}</span></td>
+        <td><div class="batch-cell"><span class="produce-icon">${SP.PRODUCE_ICON[b.produce_key] || "🧺"}</span>
+          <div><strong>Batch ${SP.esc(b.code)}</strong><span>${SP.esc(b.produce)} · day ${Math.floor(b.days_stored) + 1}</span></div></div></td>
+        <td>${SP.daysBar(b.days_left, b.shelf_life, b.state)}</td>
+        <td>${SP.pill(b.state, b.state_label)}</td>
+        <td><b>${SP.esc(b.action)}</b></td>
+        <td class="num">${SP.fmt(b.gas_index, 2)}</td>
+        <td class="num">${SP.fmt(b.weight_loss_pct, 1, "%")}</td>
+        <td class="num">${SP.fmt(b.temp_c, 1, " °C")}</td>
+        <td class="muted">${SP.esc(b.last_seen || "—")}</td>
+      </tr>`).join("");
+  }
+
+  function renderAlerts(alerts) {
+    $("alert-feed").innerHTML = alerts.length ? alerts.map(SP.alertItem).join("") : SP.emptyState("No open alerts. Everything looks good.");
+  }
+
+  async function loadStatus() {
+    try {
+      const res = await fetch("{% url 'monitor:api_status' %}", { cache: "no-store" });
+      const data = await res.json();
+      renderKpis(data.kpis); renderRows(data.batches); renderAlerts(data.alerts);
+      $("live-dot").className = "dot pulse";
+      $("live-text").textContent = `Live · updated ${data.server_time}`;
+    } catch (e) {
+      $("live-dot").className = "dot off";
+      $("live-text").textContent = "Server unreachable";
+    }
+  }
+
+  async function loadChart() {
+    const data = await (await fetch("{% url 'monitor:api_overview' %}", { cache: "no-store" })).json();
+    const datasets = data.series.map((s, i) => ({
+      label: `Batch ${s.code} · ${s.produce}`, data: s.points,
+      borderColor: SP.SERIES_COLORS[i % SP.SERIES_COLORS.length], backgroundColor: SP.SERIES_COLORS[i % SP.SERIES_COLORS.length],
+    }));
+    const xs = data.series.flatMap((s) => s.points.map((p) => p.x)).sort();
+    const band = (y, color, label) => ({ label, data: xs.length ? [{ x: xs[0], y }, { x: xs[xs.length - 1], y }] : [],
+      borderColor: color, borderDash: [5, 5], borderWidth: 1.2, pointRadius: 0, fill: false });
+    datasets.push(band(1.3, "#e0a43a", "Ripening (1.3)"), band(2.0, "#d9584f", "Spoiling (2.0)"));
+    const cfg = {
+      type: "line", data: { datasets },
+      options: {
+        parsing: true,
+        scales: {
+          x: { type: "time", ticks: { maxRotation: 0 }, time: { unit: "day", tooltipFormat: "dd MMM HH:mm", displayFormats: { day: "EEE dd MMM" } }, grid: { display: false } },
+          y: { title: { display: true, text: "Gas index (R0 / Rs)" }, suggestedMin: 0.9 },
+        },
+        plugins: { legend: { position: "bottom", labels: { filter: (item) => !item.text.includes("(") } } },
+      },
+    };
+    if (gasChart) { gasChart.data = cfg.data; gasChart.update("none"); } else { gasChart = new Chart($("gas-chart"), cfg); }
+  }
+
+  loadStatus(); loadChart();
+  setInterval(loadStatus, 15000);
+  setInterval(loadChart, 60000);
+})();
+</script>
+{% endblock %}

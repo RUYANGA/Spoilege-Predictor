@@ -1,0 +1,258 @@
+import json
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib import messages
+from django.db.models import Count, Q
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST
+
+from . import services
+from .forms import BatchForm
+from .models import Alert, Batch, Device, Reading
+
+
+# ======================= helpers =======================
+def _batch_summary(batch):
+    latest = batch.latest_reading()
+    result = services.predict(batch, latest) if latest else None
+    return {
+        "id": batch.id,
+        "code": batch.code,
+        "produce": batch.get_produce_display(),
+        "produce_key": batch.produce,
+        "days_stored": round(batch.days_stored, 1),
+        "shelf_life": batch.shelf_life_days,
+        "last_seen": timezone.localtime(latest.ts).strftime("%H:%M") if latest else None,
+        "temp_c": latest.temp_c if latest else None,
+        "humidity": latest.humidity if latest else None,
+        "gas_index": latest.gas_index if latest else None,
+        "weight_g": latest.weight_g if latest else None,
+        "weight_loss_pct": latest.weight_loss_pct if latest else None,
+        "door_class": latest.door_class if latest else None,
+        "days_left": result["days_left"] if result else None,
+        "baseline": result["baseline"] if result else None,
+        "state": result["state"] if result else "waiting",
+        "state_label": result["state_label"] if result else "Waiting for data",
+        "action": result["action"] if result else "—",
+        "confidence": result["confidence"] if result else None,
+        "method": result["method"] if result else None,
+    }
+
+
+def _alert_dict(a):
+    return {
+        "id": a.id,
+        "title": a.title,
+        "message": a.message,
+        "level": a.level,
+        "batch": a.batch.code if a.batch else None,
+        "batch_id": a.batch_id,
+        "when": timezone.localtime(a.created_at).strftime("%d %b, %H:%M"),
+        "resolved": a.resolved,
+    }
+
+
+def _client_ip(request):
+    fwd = request.META.get("HTTP_X_FORWARDED_FOR")
+    return fwd.split(",")[0].strip() if fwd else request.META.get("REMOTE_ADDR")
+
+
+# ======================= pages =======================
+def dashboard(request):
+    return render(request, "monitor/dashboard.html", {"page": "dashboard"})
+
+
+def batch_list(request):
+    if request.method == "POST":
+        form = BatchForm(request.POST)
+        if form.is_valid():
+            batch = form.save()
+            messages.success(request, f"Batch {batch.code} added. Set BATCH_ID = \"{batch.code}\" on the ESP32.")
+            return redirect("monitor:batch_detail", pk=batch.pk)
+    else:
+        form = BatchForm()
+
+    show = request.GET.get("show", "active")
+    batches = Batch.objects.annotate(n_readings=Count("readings"))
+    if show == "active":
+        batches = batches.filter(status=Batch.Status.ACTIVE)
+    elif show == "closed":
+        batches = batches.exclude(status=Batch.Status.ACTIVE)
+    rows = []
+    for b in batches.select_related("device"):
+        summary = _batch_summary(b) if b.is_active else None
+        rows.append({"batch": b, "summary": summary})
+    counts = {
+        "active": Batch.objects.filter(status=Batch.Status.ACTIVE).count(),
+        "closed": Batch.objects.exclude(status=Batch.Status.ACTIVE).count(),
+        "all": Batch.objects.count(),
+    }
+    return render(request, "monitor/batches.html", {
+        "page": "batches", "rows": rows, "form": form, "show": show, "counts": counts,
+    })
+
+
+def batch_detail(request, pk):
+    batch = get_object_or_404(Batch.objects.select_related("device"), pk=pk)
+    latest = batch.latest_reading()
+    result = services.predict(batch, latest) if latest else None
+    alerts = batch.alerts.all()[:8]
+    return render(request, "monitor/batch_detail.html", {
+        "page": "batches", "batch": batch, "latest": latest, "result": result, "alerts": alerts,
+        "n_readings": batch.readings.count(),
+    })
+
+
+@require_POST
+def batch_action(request, pk):
+    batch = get_object_or_404(Batch, pk=pk)
+    action = request.POST.get("action")
+    now = timezone.now()
+    if action == "sold":
+        batch.status, batch.closed_at = Batch.Status.SOLD, now
+        messages.success(request, f"Batch {batch.code} marked as sold.")
+    elif action == "spoiled":
+        batch.status, batch.closed_at, batch.spoiled_at = Batch.Status.SPOILED, now, now
+        messages.success(request, f"Batch {batch.code} marked as spoiled. Its real spoil time is saved for training.")
+    elif action == "reopen":
+        batch.status, batch.closed_at, batch.spoiled_at = Batch.Status.ACTIVE, None, None
+        messages.info(request, f"Batch {batch.code} is back in storage.")
+    batch.save()
+    if action in ("sold", "spoiled"):
+        batch.alerts.filter(resolved=False).update(resolved=True, resolved_at=now)
+    return redirect("monitor:batch_detail", pk=pk)
+
+
+def alert_list(request):
+    show = request.GET.get("show", "open")
+    alerts = Alert.objects.select_related("batch")
+    if show == "open":
+        alerts = alerts.filter(resolved=False)
+    counts = {
+        "open": Alert.objects.filter(resolved=False).count(),
+        "all": Alert.objects.count(),
+        "critical": Alert.objects.filter(resolved=False, level=Alert.Level.CRITICAL).count(),
+    }
+    return render(request, "monitor/alerts.html", {
+        "page": "alerts", "alerts": alerts[:200], "show": show, "counts": counts,
+    })
+
+
+@require_POST
+def alert_resolve(request, pk):
+    if pk == 0:
+        Alert.objects.filter(resolved=False).update(resolved=True, resolved_at=timezone.now())
+        messages.success(request, "All alerts resolved.")
+    else:
+        Alert.objects.filter(pk=pk).update(resolved=True, resolved_at=timezone.now())
+    return redirect(request.POST.get("next") or "monitor:alerts")
+
+
+def device_page(request):
+    devices = Device.objects.all()
+    host = request.get_host()
+    sample = {
+        "device_id": "box-01", "batch_id": "B", "produce": "tomato",
+        "temp_c": 27.0, "humidity": 82.0, "gas_index": 1.25, "weight_g": 1962,
+        "weight_loss_pct": 1.9, "openings": 1, "open_seconds": 40,
+        "door_class": "Closed",
+    }
+    return render(request, "monitor/device.html", {
+        "page": "device", "devices": devices, "host": host,
+        "api_key": settings.DEVICE_API_KEY, "sample_json": json.dumps(sample, indent=2),
+        "total_readings": Reading.objects.count(),
+    })
+
+
+# ======================= JSON API =======================
+@csrf_exempt
+@require_POST
+def api_readings(request):
+    """The ESP32 posts one JSON record per minute here."""
+    if request.headers.get("X-API-KEY") != settings.DEVICE_API_KEY:
+        return JsonResponse({"ok": False, "error": "Invalid or missing X-API-KEY"}, status=401)
+    try:
+        payload = json.loads(request.body or b"{}")
+        records = payload if isinstance(payload, list) else [payload]   # a list = buffered records
+        out = []
+        for rec in records:
+            reading, result = services.ingest_reading(rec, _client_ip(request))
+            out.append({
+                "reading_id": reading.id, "batch": reading.batch.code,
+                "days_left": result["days_left"] if result else None,
+                "state": result["state"] if result else None,
+            })
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "saved": len(out), "results": out}, status=201)
+
+
+@require_GET
+def api_status(request):
+    batches = [_batch_summary(b) for b in Batch.objects.filter(status=Batch.Status.ACTIVE)]
+    batches.sort(key=lambda b: (b["days_left"] is None, b["days_left"] if b["days_left"] is not None else 0))
+    with_data = [b for b in batches if b["temp_c"] is not None]
+    devices = list(Device.objects.all())
+    kpis = {
+        "active": len(batches),
+        "sell_today": sum(1 for b in with_data if b["days_left"] is not None and b["days_left"] <= 1),
+        "sell_first": sum(1 for b in with_data if b["state"] == "ripe"),
+        "avg_temp": round(sum(b["temp_c"] for b in with_data) / len(with_data), 1) if with_data else None,
+        "avg_humidity": round(sum(b["humidity"] for b in with_data) / len(with_data)) if with_data else None,
+        "warm_batches": sum(1 for b in with_data if b["temp_c"] > services.TEMP_WARM),
+        "open_alerts": Alert.objects.filter(resolved=False).count(),
+        "critical_alerts": Alert.objects.filter(resolved=False, level=Alert.Level.CRITICAL).count(),
+        "devices_online": sum(1 for d in devices if d.is_online),
+        "devices_total": len(devices),
+        "readings_today": Reading.objects.filter(ts__gte=timezone.now() - timedelta(hours=24)).count(),
+    }
+    alerts = [_alert_dict(a) for a in Alert.objects.filter(resolved=False).select_related("batch")[:5]]
+    return JsonResponse({
+        "server_time": timezone.localtime().strftime("%H:%M:%S"),
+        "kpis": kpis, "batches": batches, "alerts": alerts,
+    })
+
+
+def _downsample(qs, max_points=360):
+    n = qs.count()
+    step = max(n // max_points, 1)
+    rows = list(qs.values("ts", "temp_c", "humidity", "gas_index", "weight_loss_pct", "openings"))
+    return rows[::step] + ([rows[-1]] if rows and (n - 1) % step else [])
+
+
+@require_GET
+def api_batch_series(request, pk):
+    batch = get_object_or_404(Batch, pk=pk)
+    hours = request.GET.get("hours", "72")
+    qs = batch.readings.order_by("ts")
+    if hours != "all":
+        last = qs.last()
+        if last:
+            qs = qs.filter(ts__gte=last.ts - timedelta(hours=int(hours)))
+    rows = _downsample(qs)
+    return JsonResponse({
+        "batch": batch.code,
+        "labels": [timezone.localtime(r["ts"]).strftime("%d %b %H:%M") for r in rows],
+        "temp_c": [round(r["temp_c"], 1) for r in rows],
+        "humidity": [round(r["humidity"], 1) for r in rows],
+        "gas_index": [round(r["gas_index"], 2) for r in rows],
+        "weight_loss_pct": [round(r["weight_loss_pct"], 2) for r in rows],
+    })
+
+
+@require_GET
+def api_overview_series(request):
+    """Gas index trend for every active batch over the last 72 h (dashboard chart)."""
+    since = timezone.now() - timedelta(hours=72)
+    out = []
+    for b in Batch.objects.filter(status=Batch.Status.ACTIVE):
+        rows = _downsample(b.readings.filter(ts__gte=since).order_by("ts"), 120)
+        out.append({
+            "code": b.code, "produce": b.get_produce_display(),
+            "points": [{"x": timezone.localtime(r["ts"]).isoformat(), "y": round(r["gas_index"], 2)} for r in rows],
+        })
+    return JsonResponse({"series": out})

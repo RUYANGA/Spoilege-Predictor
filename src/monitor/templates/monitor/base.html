@@ -1,0 +1,72 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Dashboard{% endblock %} · Spoilage Predictor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'monitor/css/app.css' %}?v={{ asset_v }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231f7a4d'/><path d='M16 8c4 0 7 3 7 7.5S19.5 24 16 24s-7-4-7-8.5S12 8 16 8z' fill='white'/></svg>">
+  <!-- Chart.js is bundled locally so the dashboard works without internet (e.g. in class) -->
+  <script src="{% static 'monitor/vendor/chart.umd.js' %}"></script>
+  <script src="{% static 'monitor/vendor/chartjs-adapter-date-fns.bundle.min.js' %}"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="app">
+  <div class="mobile-bar">
+    <button type="button" class="icon-btn" id="nav-open" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <a class="brand" href="{% url 'monitor:dashboard' %}"><span class="brand-name">Spoilage Predictor</span></a>
+    {% if nav_open_alerts %}<a class="badge-link" href="{% url 'monitor:alerts' %}" aria-label="{{ nav_open_alerts }} open alerts"><span class="badge">{{ nav_open_alerts }}</span></a>{% endif %}
+  </div>
+  <div class="scrim" id="nav-scrim" hidden></div>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="{% url 'monitor:dashboard' %}">
+      <span class="brand-mark">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 6c3.6 0 6 2.7 6 6.4S15.2 20 12 20s-6-3.9-6-7.6S8.4 6 12 6z" fill="#fff"/><path d="M12 6c0-1.6 1-3 2.6-3.4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </span>
+      <span><span class="brand-name">Spoilage Predictor</span><br><span class="brand-sub">Group 5 · IoT</span></span>
+    </a>
+    <div class="nav-label">Monitor</div>
+    <nav class="nav">
+      <a href="{% url 'monitor:dashboard' %}" class="{% if page == 'dashboard' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Dashboard</a>
+      <a href="{% url 'monitor:batches' %}" class="{% if page == 'batches' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
+        Batches</a>
+      <a href="{% url 'monitor:alerts' %}" class="{% if page == 'alerts' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
+        Alerts {% if nav_open_alerts %}<span class="badge">{{ nav_open_alerts }}</span>{% endif %}</a>
+    </nav>
+    <div class="nav-label">System</div>
+    <nav class="nav">
+      <a href="{% url 'monitor:device' %}" class="{% if page == 'device' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+        Device &amp; API</a>
+    </nav>
+  </aside>
+
+  <main class="main" id="main">
+    <header class="topbar">
+      <div>
+        {% block back %}{% endblock %}
+        <h1>{% block heading %}Dashboard{% endblock %}</h1>
+        <div class="subtitle">{% block subtitle %}{% endblock %}</div>
+      </div>
+      <div class="topbar-right">{% block actions %}{% endblock %}</div>
+    </header>
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+{% include "monitor/_toasts.html" %}
+{% include "monitor/_confirm.html" %}
+<script src="{% static 'monitor/js/app.js' %}?v={{ asset_v }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

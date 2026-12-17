@@ -1,0 +1,70 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}Batches{% endblock %}
+{% block heading %}Batches{% endblock %}
+{% block subtitle %}Every batch of produce the boxes have watched{% endblock %}
+
+{% block content %}
+<section class="grid grid-2">
+  <div class="card">
+    <div class="card-head">
+      <div class="tabs">
+        <a href="?show=active" class="{% if show == 'active' %}active{% endif %}">In storage<span class="count">{{ counts.active }}</span></a>
+        <a href="?show=closed" class="{% if show == 'closed' %}active{% endif %}">Sold &amp; spoiled<span class="count">{{ counts.closed }}</span></a>
+        <a href="?show=all" class="{% if show == 'all' %}active{% endif %}">All<span class="count">{{ counts.all }}</span></a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Batch</th><th>Status</th><th>Days left</th><th>Stored</th><th>Readings</th><th>Box</th></tr></thead>
+        <tbody>
+        {% for row in rows %}{% with b=row.batch s=row.summary %}
+          <tr class="clickable" onclick="location.href='{% url 'monitor:batch_detail' b.pk %}'">
+            <td><div class="batch-cell"><span class="produce-icon" data-produce="{{ b.produce }}"></span>
+              <div><strong>Batch {{ b.code }}</strong><span>{{ b.get_produce_display }}</span></div></div></td>
+            <td>
+              {% if s %}<span class="pill {{ s.state }}">{{ s.state_label }}</span>
+              {% elif b.status == 'spoiled' %}<span class="pill spoiling plain">Spoiled</span>
+              {% else %}<span class="pill neutral plain">{{ b.get_status_display }}</span>{% endif %}
+            </td>
+            <td class="num">{% if s and s.days_left is not None %}<b>{{ s.days_left }}</b> days{% elif b.spoiled_at %}<span class="muted">Spoiled after {{ b.days_stored|floatformat:1 }} d</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td><span title="{{ b.stored_at }}">{{ b.stored_at|date:"d M, H:i" }}</span><br><span class="muted" style="font-size:12px">{{ b.stored_at|naturaltime }}</span></td>
+            <td class="num">{{ b.n_readings|intcomma }}</td>
+            <td class="muted">{{ b.device|default:"—" }}</td>
+          </tr>
+        {% endwith %}{% empty %}
+          <tr><td colspan="6"><div class="empty">No batches here yet.</div></td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" id="new">
+    <div class="card-head"><div><h2>Add a batch</h2><div class="hint">Put the produce in the box, then register it here</div></div></div>
+    <div class="card-body">
+      <form method="post" class="form">{% csrf_token %}
+        {% for field in form %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% for e in field.errors %}<div class="error">{{ e }}</div>{% endfor %}
+            {% if field.name == 'code' %}<div class="help">Use the same code as <code>BATCH_ID</code> in the ESP32 firmware.</div>{% endif %}
+          </div>
+        {% endfor %}
+        <button class="btn btn-primary" type="submit">Add batch</button>
+      </form>
+      <div class="hint muted" style="margin-top:16px;font-size:12.5px;line-height:1.6">
+        After adding, type <code>n</code> in the ESP32 Serial Monitor so it saves the starting weight (W₀) and the fresh gas reading (R₀).
+        When the daily photo shows the batch has spoiled, open it and press <b>Mark spoiled</b>: that real spoil day trains the model.
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll("[data-produce]").forEach((el) => (el.textContent = SP.PRODUCE_ICON[el.dataset.produce] || "🧺"));
+</script>
+{% endblock %}

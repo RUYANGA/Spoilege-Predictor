@@ -1,0 +1,192 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}Batch {{ batch.code }}{% endblock %}
+{% block heading %}Batch {{ batch.code }} · {{ batch.get_produce_display }}{% endblock %}
+{% block subtitle %}Stored {{ batch.stored_at|date:"d M Y, H:i" }} · {{ batch.device|default:"No box assigned" }} · {{ n_readings|intcomma }} readings{% endblock %}
+{% block back %}{% url 'monitor:batches' as back_url %}{% include "monitor/_back.html" with url=back_url label="Batches" %}{% endblock %}
+{% block actions %}
+  {% if batch.is_active %}
+    <form method="post" action="{% url 'monitor:batch_action' batch.pk %}" style="display:inline">{% csrf_token %}
+      <button class="btn" name="action" value="sold" data-confirm="Batch {{ batch.code }} leaves storage and stops appearing in the sell-first list." data-confirm-title="Mark batch {{ batch.code }} as sold?" data-confirm-ok="Mark sold">Mark sold</button>
+    </form>
+    <form method="post" action="{% url 'monitor:batch_action' batch.pk %}" style="display:inline"
+          data-danger data-confirm-title="Mark batch {{ batch.code }} as spoiled?" data-confirm-ok="Mark spoiled"
+          data-confirm="The current time is saved as the real spoil day and used to train the model.">{% csrf_token %}
+      <button class="btn btn-danger" name="action" value="spoiled">Mark spoiled</button>
+    </form>
+  {% else %}
+    <span class="pill {% if batch.status == 'spoiled' %}spoiling{% else %}fresh{% endif %}">{{ batch.get_status_display }}</span>
+    <form method="post" action="{% url 'monitor:batch_action' batch.pk %}" style="display:inline">{% csrf_token %}
+      <button class="btn" name="action" value="reopen">Reopen</button>
+    </form>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+{% if not latest %}
+  <div class="card"><div class="empty">
+    <div style="font-size:15px;color:var(--text);font-weight:600;margin-bottom:6px">Waiting for the first reading</div>
+    Set <code>BATCH_ID = "{{ batch.code }}"</code> on the ESP32, or run <code>python manage.py simulate_device</code>.
+  </div></div>
+{% else %}
+<section class="hero">
+  <div class="card predict-card">
+    <div class="predict-label">{% if batch.is_active %}Predicted shelf life left{% else %}Shelf life left at last reading{% endif %}</div>
+    <div class="predict-value num">{{ result.days_left }}<small>days</small></div>
+    <div class="predict-action {{ result.state }}">
+      <span class="pill {{ result.state }}">{{ result.state_label }}</span> {{ result.action }}
+    </div>
+    <dl class="meta-list">
+      <div><dt>Baseline</dt><dd class="num">{{ result.baseline }} days</dd></div>
+      <div><dt>Confidence</dt><dd>{{ result.confidence }}</dd></div>
+      <div><dt>Days stored</dt><dd class="num">{{ batch.days_stored|floatformat:1 }} / {{ batch.shelf_life_days }}</dd></div>
+      <div><dt>Method</dt><dd>{{ result.method }}</dd></div>
+      <div><dt>Gas rate</dt><dd class="num">{{ result.features.gas_rate|floatformat:2 }} / day</dd></div>
+      <div><dt>Weight loss rate</dt><dd class="num">{{ result.features.loss_rate|floatformat:2 }} % / day</dd></div>
+    </dl>
+    {% if batch.spoiled_at %}<div class="hint muted">Real spoil time: {{ batch.spoiled_at|date:"d M, H:i" }}</div>{% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <div><h2>Storage conditions</h2><div class="hint">Temperature and humidity inside the box</div></div>
+      <div class="tabs" id="range-tabs">
+        <button data-h="24">24 h</button><button data-h="72" class="active">72 h</button><button data-h="all">All</button>
+      </div>
+    </div>
+    <div class="card-body"><div class="chart-box tall"><canvas id="env-chart"></canvas></div></div>
+  </div>
+</section>
+
+<section class="sensors">
+  <div class="card sensor">
+    <div class="sensor-name">Temperature <span>DHT22</span></div>
+    <div class="sensor-value num">{{ latest.temp_c|floatformat:1 }}<small> °C</small></div>
+    <span class="pill {% if result.classes.temp == 'Warm' %}ripe{% elif result.classes.temp == 'Cool' %}info{% else %}fresh{% endif %}">{{ result.classes.temp }}</span>
+  </div>
+  <div class="card sensor">
+    <div class="sensor-name">Humidity <span>DHT22</span></div>
+    <div class="sensor-value num">{{ latest.humidity|floatformat:0 }}<small> % RH</small></div>
+    <span class="pill {% if result.classes.humidity == 'Humid' %}ripe{% elif result.classes.humidity == 'Dry' %}info{% else %}fresh{% endif %}">{{ result.classes.humidity }}</span>
+  </div>
+  <div class="card sensor">
+    <div class="sensor-name">Gas index <span>MQ-135</span></div>
+    <div class="sensor-value num">{{ latest.gas_index|floatformat:2 }}</div>
+    <span class="pill {% if result.classes.gas == 'Spoiling' %}spoiling{% elif result.classes.gas == 'Ripening' %}ripe{% else %}fresh{% endif %}">{{ result.classes.gas }}</span>
+  </div>
+  <div class="card sensor">
+    <div class="sensor-name">Weight lost <span>HX711</span></div>
+    <div class="sensor-value num">{{ latest.weight_loss_pct|floatformat:1 }}<small> %</small></div>
+    <span class="pill {% if result.classes.loss == 'High' %}spoiling{% elif result.classes.loss == 'Medium' %}ripe{% else %}fresh{% endif %}">{{ result.classes.loss }} loss</span>
+    {% if latest.weight_g %}<span class="muted" style="font-size:12px;margin-left:6px">{{ latest.weight_g|floatformat:0|intcomma }} g</span>{% endif %}
+  </div>
+  <div class="card sensor">
+    <div class="sensor-name">Lid <span>MC-38</span></div>
+    <div class="sensor-value num">{{ result.features.openings_24h }}<small> openings / 24 h</small></div>
+    <span class="pill {% if result.classes.door == 'Closed' %}fresh{% else %}ripe{% endif %}">{{ result.classes.door }}</span>
+  </div>
+</section>
+
+<section class="grid grid-halves">
+  <div class="card">
+    <div class="card-head"><div><h2>Gas index</h2><div class="hint">Ripening and rotting gases relative to the fresh box (1.0)</div></div></div>
+    <div class="card-body"><div class="chart-box"><canvas id="gas-chart"></canvas></div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><div><h2>Weight loss</h2><div class="hint">% of the starting weight lost as water</div></div></div>
+    <div class="card-body"><div class="chart-box"><canvas id="loss-chart"></canvas></div></div>
+  </div>
+</section>
+
+<section class="grid grid-halves">
+  <div class="card">
+    <div class="card-head"><div><h2>Sensor rules</h2><div class="hint">Correlation rules C1–C5 that apply right now</div></div></div>
+    <div class="card-body">
+      {% if result.rules %}
+        <div class="rules">
+          {% for code, title, text in result.rules %}
+            <div class="rule"><span class="code">{{ code }}</span><div><b>{{ title }}</b><span>{{ text }}</span></div></div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty" style="padding:18px">No rule is firing. Signs are stable.</div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>Alerts for this batch</h2><a class="btn btn-sm" href="{% url 'monitor:alerts' %}?show=all">All alerts</a></div>
+    <div class="alert-list">
+      {% for a in alerts %}
+        <div class="alert-item">
+          <div class="alert-icon {{ a.level }}"></div>
+          <div class="alert-body">
+            <div class="alert-title">{{ a.title }} {% if a.resolved %}<span class="pill neutral">Resolved</span>{% endif %}</div>
+            <div class="alert-msg">{{ a.message }}</div>
+          </div>
+          <div class="alert-when">{{ a.created_at|date:"d M, H:i" }}</div>
+        </div>
+      {% empty %}
+        <div class="empty" style="padding:18px">No alerts for this batch.</div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if latest %}
+<script>
+(() => {
+  document.querySelectorAll(".alert-icon").forEach((el) => {
+    const lvl = [...el.classList].find((c) => SP.ICONS[c]); if (lvl) el.innerHTML = SP.ICONS[lvl];
+  });
+  const url = "{% url 'monitor:api_batch_series' batch.pk %}";
+  const charts = {};
+
+  function line(id, datasets, yTitle, extra = {}) {
+    const cfg = { type: "line", data: { labels: [], datasets },
+      options: { scales: { x: { ticks: { maxTicksLimit: 7, maxRotation: 0 }, grid: { display: false } },
+                           y: { title: { display: true, text: yTitle }, ...extra.y }, ...extra.scales },
+                 plugins: { legend: { display: datasets.filter((d) => !d.label.startsWith("_")).length > 1, position: "bottom",
+                            labels: { filter: (i) => !i.text.startsWith("_") } } } } };
+    charts[id] = new Chart(document.getElementById(id), cfg);
+  }
+
+  line("env-chart", [
+    { label: "Temperature (°C)", data: [], borderColor: "#c8372d", backgroundColor: "#c8372d", yAxisID: "y" },
+    { label: "Humidity (% RH)", data: [], borderColor: "#2f6fb3", backgroundColor: "#2f6fb3", yAxisID: "y1" },
+  ], "°C", { scales: {
+      y1: { position: "right", title: { display: true, text: "% RH" }, grid: { display: false } } } });
+  line("gas-chart", [
+    { label: "Gas index", data: [], borderColor: "#1f7a4d", backgroundColor: "rgba(31,122,77,.10)", fill: true },
+    { label: "_ripening", data: [], borderColor: "#e0a43a", borderDash: [5, 5], borderWidth: 1.2 },
+    { label: "_spoiling", data: [], borderColor: "#d9584f", borderDash: [5, 5], borderWidth: 1.2 },
+  ], "Gas index", { y: { suggestedMin: 0.9, suggestedMax: 2.4 } });
+  line("loss-chart", [
+    { label: "Weight lost", data: [], borderColor: "#b86e00", backgroundColor: "rgba(184,110,0,.10)", fill: true },
+    { label: "_medium", data: [], borderColor: "#e0a43a", borderDash: [5, 5], borderWidth: 1.2 },
+    { label: "_high", data: [], borderColor: "#d9584f", borderDash: [5, 5], borderWidth: 1.2 },
+  ], "% lost", { y: { suggestedMin: 0, suggestedMax: 6 } });
+
+  async function load(hours) {
+    const d = await (await fetch(`${url}?hours=${hours}`, { cache: "no-store" })).json();
+    const n = d.labels.length, flat = (v) => Array(n).fill(v);
+    const set = (id, arrays) => { const c = charts[id]; c.data.labels = d.labels; arrays.forEach((a, i) => (c.data.datasets[i].data = a)); c.update("none"); };
+    set("env-chart", [d.temp_c, d.humidity]);
+    set("gas-chart", [d.gas_index, flat(1.3), flat(2.0)]);
+    set("loss-chart", [d.weight_loss_pct, flat(2), flat(5)]);
+  }
+
+  let hours = "72";
+  document.getElementById("range-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    document.querySelectorAll("#range-tabs button").forEach((x) => x.classList.toggle("active", x === b));
+    hours = b.dataset.h; load(hours);
+  });
+  load(hours);
+  {% if batch.is_active %}setInterval(() => load(hours), 30000);{% endif %}
+})();
+</script>
+{% endif %}
+{% endblock %}

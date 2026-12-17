@@ -1,0 +1,55 @@
+{% extends "monitor/base.html" %}
+{% block title %}Alerts{% endblock %}
+{% block heading %}Alerts{% endblock %}
+{% block subtitle %}Spoilage, storage and handling problems detected by the rules{% endblock %}
+{% block actions %}
+  {% if counts.open %}
+  <form method="post" action="{% url 'monitor:alert_resolve' 0 %}">{% csrf_token %}
+    <button class="btn" data-confirm="All {{ counts.open }} open alerts will be marked as resolved." data-confirm-title="Resolve all alerts?" data-confirm-ok="Resolve all">Resolve all</button>
+  </form>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head">
+    <div class="tabs">
+      <a href="?show=open" class="{% if show == 'open' %}active{% endif %}">Open<span class="count">{{ counts.open }}</span></a>
+      <a href="?show=all" class="{% if show == 'all' %}active{% endif %}">All<span class="count">{{ counts.all }}</span></a>
+    </div>
+    {% if counts.critical %}<span class="pill spoiling">{{ counts.critical }} critical</span>{% endif %}
+  </div>
+  <div class="alert-list">
+    {% for a in alerts %}
+      <div class="alert-item">
+        <div class="alert-icon {{ a.level }}" data-level="{{ a.level }}"></div>
+        <div class="alert-body">
+          <div class="alert-title">{{ a.title }}
+            {% if a.batch %}<a class="pill neutral plain" href="{% url 'monitor:batch_detail' a.batch.pk %}">Batch {{ a.batch.code }}</a>{% endif %}
+            {% if a.resolved %}<span class="pill fresh plain">Resolved</span>{% endif %}
+          </div>
+          <div class="alert-msg">{{ a.message }}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span class="alert-when">{{ a.created_at|date:"d M, H:i" }}</span>
+          {% if not a.resolved %}
+          <form method="post" action="{% url 'monitor:alert_resolve' a.pk %}">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm">Resolve</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    {% empty %}
+      <div class="empty" id="empty-alerts">No alerts. Every box is within range.</div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll("[data-level]").forEach((el) => (el.innerHTML = SP.ICONS[el.dataset.level] || SP.ICONS.info));
+const empty = document.getElementById("empty-alerts"); if (empty) empty.innerHTML = SP.emptyState(empty.textContent);
+</script>
+{% endblock %}

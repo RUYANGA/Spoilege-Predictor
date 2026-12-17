@@ -1,0 +1,75 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}Device & API{% endblock %}
+{% block heading %}Device &amp; API{% endblock %}
+{% block subtitle %}Connect the ESP32 storage box to this server{% endblock %}
+
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>Storage boxes</h2><span class="hint">{{ total_readings|intcomma }} readings stored</span></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Box</th><th>Status</th><th>Location</th><th>Last seen</th><th>IP address</th><th>Records received</th></tr></thead>
+      <tbody>
+      {% for d in devices %}
+        <tr>
+          <td><strong>{{ d.name|default:d.device_id }}</strong><br><span class="muted" style="font-size:12px">{{ d.device_id }}</span></td>
+          <td>{% if d.is_online %}<span class="pill fresh">Online</span>{% else %}<span class="pill neutral">Offline</span>{% endif %}</td>
+          <td>{{ d.location|default:"—" }}</td>
+          <td>{% if d.last_seen %}{{ d.last_seen|naturaltime }}{% else %}Never{% endif %}</td>
+          <td class="num">{{ d.last_ip|default:"—" }}</td>
+          <td class="num">{{ d.records_received|intcomma }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6"><div class="empty">No box has connected yet. Flash the firmware or run the simulator.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid grid-halves">
+  <div class="card">
+    <div class="card-head"><h2>ESP32 settings</h2><button class="btn btn-sm" data-copy="#fw">Copy</button></div>
+    <div class="card-body">
+      <p class="muted" style="margin-top:0">Put these lines at the top of <code>firmware/spoilage_box/spoilage_box.ino</code>.
+        Replace the address with your laptop's IP on the same WiFi (run <code>ipconfig</code> on Windows).</p>
+<pre class="codeblock" id="fw">const char* SERVER_URL = "http://{{ host }}/api/readings/";
+const char* API_KEY    = "{{ api_key }}";
+const char* DEVICE_ID  = "box-01";
+const char* BATCH_ID   = "B";          // same code as on the Batches page
+const char* PRODUCE    = "tomato";</pre>
+      <div style="margin-top:16px">
+        <div class="kv"><span>Endpoint</span><code>POST /api/readings/</code></div>
+        <div class="kv"><span>Header</span><code>X-API-KEY: {{ api_key }}</code></div>
+        <div class="kv"><span>Rate</span><b>1 record per minute per box</b></div>
+        <div class="kv"><span>Offline buffer</span><b>Send a JSON list to upload buffered records</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Example record</h2><button class="btn btn-sm" data-copy="#payload">Copy</button></div>
+    <div class="card-body">
+<pre class="codeblock" id="payload">{{ sample_json }}</pre>
+      <p class="muted" style="margin-bottom:6px">Test without hardware (in a second terminal):</p>
+<pre class="codeblock">python manage.py simulate_device</pre>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Other API endpoints</h2></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Method</th><th>Path</th><th>Returns</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill info plain">GET</span></td><td><a href="{% url 'monitor:api_status' %}"><code>/api/status/</code></a></td><td>KPIs, sell-first list with predictions, open alerts</td></tr>
+        <tr><td><span class="pill info plain">GET</span></td><td><code>/api/batches/&lt;id&gt;/series/?hours=72</code></td><td>Time series for one batch (charts)</td></tr>
+        <tr><td><span class="pill info plain">GET</span></td><td><a href="{% url 'monitor:api_overview' %}"><code>/api/overview/</code></a></td><td>Gas index trend for every active batch</td></tr>
+        <tr><td><span class="pill fresh plain">POST</span></td><td><code>/api/readings/</code></td><td>Save one record (or a list) from the ESP32</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
