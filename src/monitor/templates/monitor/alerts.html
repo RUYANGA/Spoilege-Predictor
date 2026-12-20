@@ -3,15 +3,16 @@
 {% block heading %}Alerts{% endblock %}
 {% block subtitle %}Spoilage, storage and handling problems detected by the rules{% endblock %}
 {% block actions %}
-  {% if counts.open %}
+  {% include "monitor/_live.html" %}
+  <span data-live id="alerts-actions">{% if counts.open %}
   <form method="post" action="{% url 'monitor:alert_resolve' 0 %}">{% csrf_token %}
     <button class="btn" data-confirm="All {{ counts.open }} open alerts will be marked as resolved." data-confirm-title="Resolve all alerts?" data-confirm-ok="Resolve all">Resolve all</button>
   </form>
-  {% endif %}
+  {% endif %}</span>
 {% endblock %}
 
 {% block content %}
-<section class="card">
+<section class="card" data-live id="alerts-list">
   <div class="card-head">
     <div class="tabs">
       <a href="?show=open" class="{% if show == 'open' %}active{% endif %}">Open<span class="count">{{ counts.open }}</span></a>
@@ -41,7 +42,7 @@
         </div>
       </div>
     {% empty %}
-      <div class="empty" id="empty-alerts">No alerts. Every box is within range.</div>
+      <div class="empty" data-empty-state>No alerts. Every box is within range.</div>
     {% endfor %}
   </div>
 </section>
@@ -49,7 +50,7 @@
 
 {% block scripts %}
 <script>
-document.querySelectorAll("[data-level]").forEach((el) => (el.innerHTML = SP.ICONS[el.dataset.level] || SP.ICONS.info));
-const empty = document.getElementById("empty-alerts"); if (empty) empty.innerHTML = SP.emptyState(empty.textContent);
+SP.decorate();
+SP.live();
 </script>
 {% endblock %}

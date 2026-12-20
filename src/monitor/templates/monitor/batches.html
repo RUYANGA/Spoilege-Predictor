@@ -3,10 +3,11 @@
 {% block title %}Batches{% endblock %}
 {% block heading %}Batches{% endblock %}
 {% block subtitle %}Every batch of produce the boxes have watched{% endblock %}
+{% block actions %}{% include "monitor/_live.html" %}{% endblock %}
 
 {% block content %}
 <section class="grid grid-2">
-  <div class="card">
+  <div class="card" data-live id="batches-table">
     <div class="card-head">
       <div class="tabs">
         <a href="?show=active" class="{% if show == 'active' %}active{% endif %}">In storage<span class="count">{{ counts.active }}</span></a>
@@ -65,6 +66,7 @@
 
 {% block scripts %}
 <script>
-document.querySelectorAll("[data-produce]").forEach((el) => (el.textContent = SP.PRODUCE_ICON[el.dataset.produce] || "🧺"));
+SP.decorate();
+SP.live();
 </script>
 {% endblock %}

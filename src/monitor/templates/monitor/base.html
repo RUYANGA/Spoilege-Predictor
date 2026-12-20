@@ -20,7 +20,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
     <a class="brand" href="{% url 'monitor:dashboard' %}"><span class="brand-name">Spoilage Predictor</span></a>
-    {% if nav_open_alerts %}<a class="badge-link" href="{% url 'monitor:alerts' %}" aria-label="{{ nav_open_alerts }} open alerts"><span class="badge">{{ nav_open_alerts }}</span></a>{% endif %}
+    <span data-live id="nav-alerts-mobile">{% if nav_open_alerts %}<a class="badge-link" href="{% url 'monitor:alerts' %}" aria-label="{{ nav_open_alerts }} open alerts"><span class="badge">{{ nav_open_alerts }}</span></a>{% endif %}</span>
   </div>
   <div class="scrim" id="nav-scrim" hidden></div>
   <aside class="sidebar" id="sidebar">
@@ -40,7 +40,7 @@
         Batches</a>
       <a href="{% url 'monitor:alerts' %}" class="{% if page == 'alerts' %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
-        Alerts {% if nav_open_alerts %}<span class="badge">{{ nav_open_alerts }}</span>{% endif %}</a>
+        Alerts <span data-live id="nav-alerts">{% if nav_open_alerts %}<span class="badge">{{ nav_open_alerts }}</span>{% endif %}</span></a>
     </nav>
     <div class="nav-label">System</div>
     <nav class="nav">

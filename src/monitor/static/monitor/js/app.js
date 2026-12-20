@@ -68,7 +68,63 @@ const SP = (() => {
     });
   });
 
-  return { PRODUCE_ICON, STATE_COLOR, SERIES_COLORS, ICONS, esc, fmt, pill, daysBar, alertItem, emptyState };
+  /* Icons and empty states for HTML rendered on the server (also after a live update). */
+  function decorate(root = document) {
+    root.querySelectorAll(".alert-icon").forEach((el) => {
+      const lvl = el.dataset.level || [...el.classList].find((c) => ICONS[c]);
+      if (lvl && !el.innerHTML.trim()) el.innerHTML = ICONS[lvl] || ICONS.info;
+    });
+    root.querySelectorAll("[data-produce]").forEach((el) => (el.textContent = PRODUCE_ICON[el.dataset.produce] || "🧺"));
+    root.querySelectorAll("[data-empty-state]").forEach((el) => {
+      if (!el.dataset.decorated) { el.innerHTML = emptyState(el.textContent.trim()); el.dataset.decorated = "1"; }
+    });
+  }
+
+  /* Live pages: every few seconds the page is fetched again and each element marked
+     data-live (with an id) is swapped for its new version, so numbers, pills and tables
+     follow the sensors without a reload. Paused while the tab is hidden, while a dialog is
+     open, or while the user is typing in a form inside a live region. If the set of live
+     regions changes (e.g. the first reading arrives), the page reloads once. */
+  function live({ interval = 5000 } = {}) {
+    const dot = document.getElementById("live-dot"), text = document.getElementById("live-text");
+    const status = (ok) => {
+      if (dot) dot.className = ok ? "dot pulse" : "dot off";
+      if (text) text.textContent = ok ? `Live · updated ${new Date().toLocaleTimeString([], { hour12: false })}` : "Server unreachable";
+    };
+    const ids = (doc) => [...doc.querySelectorAll("[data-live][id]")].map((el) => el.id).join(",");
+    const seen = new Map();   // id -> last server HTML, so unchanged regions are left alone
+    let busy = false;
+    async function tick() {
+      if (busy || document.hidden || document.querySelector("dialog[open]")) return;
+      const active = document.activeElement;
+      if (active && active.closest("[data-live]") && active.matches("input, select, textarea")) return;
+      busy = true;
+      try {
+        const res = await fetch(location.href, { cache: "no-store", headers: { "X-Requested-With": "live" } });
+        if (!res.ok || res.redirected) throw new Error(res.status);
+        const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+        if (ids(doc) !== ids(document)) { location.reload(); return; }
+        document.querySelectorAll("[data-live][id]").forEach((el) => {
+          const fresh = doc.getElementById(el.id);
+          if (fresh && fresh.outerHTML !== seen.get(el.id)) {
+            seen.set(el.id, fresh.outerHTML);
+            el.replaceWith(fresh);
+            decorate(fresh);
+          }
+        });
+        status(true);
+      } catch (e) {
+        status(false);
+      } finally {
+        busy = false;
+      }
+    }
+    status(true);
+    setInterval(tick, interval);
+    document.addEventListener("visibilitychange", () => !document.hidden && tick());
+  }
+
+  return { PRODUCE_ICON, STATE_COLOR, SERIES_COLORS, ICONS, esc, fmt, pill, daysBar, alertItem, emptyState, decorate, live };
 })();
 
 /* ===================== shared UI behaviour ===================== */
