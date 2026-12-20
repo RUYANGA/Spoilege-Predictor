@@ -8,6 +8,20 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 SRC_DIR = BASE_DIR / "src"
 
+
+def _load_env_file(path):
+    """Read KEY=value lines from .env (keeps passwords out of the code and out of git)."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_env_file(BASE_DIR / ".env")
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-change-me-spoilage-predictor-group5")
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 
@@ -88,6 +102,33 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# ---------- Email: alerts are emailed to every active admin ----------
+# Put the SMTP settings in .env (see .env.example). Without EMAIL_HOST, emails are
+# printed in the server terminal instead of being sent, which is handy for testing.
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") == "1"
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "0") == "1"
+EMAIL_TIMEOUT = 15
+EMAIL_BACKEND = ("django.core.mail.backends.smtp.EmailBackend" if EMAIL_HOST
+                 else "django.core.mail.backends.console.EmailBackend")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL",
+                                    f"Spoilage Predictor <{EMAIL_HOST_USER or 'alerts@spoilage.local'}>")
+# Links inside emails point here. Use the address admins open the dashboard with.
+SITE_URL = os.environ.get("SITE_URL", f"http://127.0.0.1:{os.environ.get('PORT', '8000')}")
+ALERT_EMAILS_ENABLED = os.environ.get("ALERT_EMAILS_ENABLED", "1") == "1"
+ALERT_EMAIL_MIN_LEVEL = os.environ.get("ALERT_EMAIL_MIN_LEVEL", "info")  # info, warning or critical
+ALERT_EMAILS_SYNC = False  # tests set this to True
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"monitor.notifications": {"handlers": ["console"], "level": "INFO"}},
+}
 
 # Where train_model saves the trained days-left model (optional).
 MODEL_PATH = BASE_DIR / "ml" / "days_left_model.joblib"
