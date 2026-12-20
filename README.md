@@ -59,7 +59,7 @@ Everyone can edit their details and password under **My profile**. The ESP32 end
 
 | Page | What it shows |
 |---|---|
-| **Dashboard** | KPIs, sell-first list ranked by days left, gas-index trend for every batch, latest alerts. Refreshes every 15 s. |
+| **Dashboard** | KPIs, sell-first list ranked by days left, gas-index trend for every batch, latest alerts. Refreshes every 5 s. |
 | **Batches** | All batches (in storage / sold / spoiled), plus a form to register a new batch. |
 | **Batch detail** | Predicted days left versus the baseline, class of each sensor, temperature/humidity chart, gas index and weight-loss charts with thresholds, rules C1–C5 that apply, alerts. Buttons: *Mark sold*, *Mark spoiled*. |
 | **Alerts** | Spoilage, "1 day left", lid open, opened often. You can resolve them one by one or all at once. |
@@ -81,6 +81,35 @@ Everyone can edit their details and password under **My profile**. The ESP32 end
 6. In the Serial Monitor (115200 baud): `t` = tare with the empty tray, `c` = calibrate with 500 g,
    `n` = new batch (saves W₀ and R₀). Let the MQ-135 warm up for 24 h before typing `n`.
 7. If Windows Firewall asks, allow Python on **private networks**, or the ESP32 cannot reach the server.
+
+### Or read the ESP32 over USB (no WiFi)
+
+The firmware also prints each one-minute record on the serial port. With the ESP32 plugged
+into the laptop, run this in a second terminal next to the server:
+
+```bash
+./scripts/read_serial.sh                 # Linux, default /dev/ttyUSB0
+python manage.py read_serial --port COM3 # Windows
+```
+
+On Linux, allow your user to open the port once: `sudo usermod -aG dialout $USER`, then log out
+and back in. Close the Arduino Serial Monitor first; type `t`, `c`, `n` or `s` + Enter in the
+reader to send those commands to the ESP32. If the ESP32 is also on WiFi, use one route only,
+or every record is stored twice.
+
+### Sensor data, calibration and the 10,000-record collection
+
+Use `firmware/spoilage_console/spoilage_console.ino` (USB, no WiFi). Every 2 s it sends one frame with a unique id
+per sensor (`box-01/dht22-t`, `box-01/dht22-h`, `box-01/mq135`, `box-01/hx711`, `box-01/mc38`) and the raw values.
+The server converts and calibrates them and stores every sensor with the frame's timestamp.
+Wiring: MQ-135 AO on IO34 (powered from 3.3 V), MC-38 between IO23 and GND, buzzer + on IO25 and − on GND.
+Board commands (type them into the `read_serial` terminal): `t` tare, `c` calibrate with 500 g, `n` new batch,
+`p` find the pins again, `b` buzzer test.
+
+* **Sensors & calibration** page: ids, raw → converted → calibrated values, formulas, reference calibration and
+  its history, progress towards 10,000 records, CSV export.
+* **Sensor graph** page: all sensors on one multi-line graph with a shared time axis, zoom and a normalised view.
+* Full write-up (formulas, references, database, collection plan): [docs/SENSOR_DATA_REPORT.md](docs/SENSOR_DATA_REPORT.md).
 
 ### Wiring
 

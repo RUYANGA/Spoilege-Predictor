@@ -41,12 +41,18 @@
       <a href="{% url 'monitor:alerts' %}" class="{% if page == 'alerts' %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
         Alerts <span data-live id="nav-alerts">{% if nav_open_alerts %}<span class="badge">{{ nav_open_alerts }}</span>{% endif %}</span></a>
+      <a href="{% url 'monitor:sensor_graph' %}" class="{% if page == 'graph' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg>
+        Sensor graph</a>
     </nav>
     <div class="nav-label">System</div>
     <nav class="nav">
       <a href="{% url 'monitor:device' %}" class="{% if page == 'device' %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
         Device &amp; API</a>
+      <a href="{% url 'monitor:sensors' %}" class="{% if page == 'sensors' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>
+        Sensors &amp; calibration</a>
     </nav>
     <div class="nav-label">Account</div>
     <nav class="nav">

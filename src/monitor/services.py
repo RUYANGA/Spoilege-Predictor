@@ -235,6 +235,9 @@ REQUIRED = ("batch_id", "temp_c", "humidity", "gas_index")
 
 
 def ingest_reading(payload, ip=None):
+    if isinstance(payload.get("sensors"), dict):   # a raw frame with one id per sensor
+        from .sensors import ingest_frame
+        return ingest_frame(payload, ip)
     missing = [k for k in REQUIRED if payload.get(k) in (None, "")]
     if missing:
         raise ValueError(f"Missing fields: {', '.join(missing)}")
@@ -251,7 +254,9 @@ def ingest_reading(payload, ip=None):
         batch = Batch.objects.create(code=code, produce=payload.get("produce") or "other", device=device)
 
     weight = payload.get("weight_g")
-    if weight is not None and not batch.initial_weight_g:
+    # The first weight becomes the starting weight (W0), unless the sender says W0 is set separately
+    # (scale calibrated on the server: the first grams are usually the reference mass, not the produce).
+    if weight is not None and not batch.initial_weight_g and payload.get("auto_w0", True):
         batch.initial_weight_g = float(weight)
         batch.save(update_fields=["initial_weight_g"])
     loss = payload.get("weight_loss_pct")

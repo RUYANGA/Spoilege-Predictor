@@ -13,11 +13,6 @@ fi
 source venv/bin/activate
 pip install -q -r requirements.txt
 python manage.py migrate --noinput
-if [ ! -f .demo_loaded ]; then
-  echo "Loading demo data..."
-  python manage.py seed_demo --reset
-  touch .demo_loaded
-fi
 
 echo
 echo "  Dashboard:  http://127.0.0.1:$PORT"
