@@ -2,10 +2,11 @@
 {% load humanize %}
 {% block title %}Batch {{ batch.code }}{% endblock %}
 {% block heading %}Batch {{ batch.code }} · {{ batch.get_produce_display }}{% endblock %}
-{% block subtitle %}Stored {{ batch.stored_at|date:"d M Y, H:i" }} · {{ batch.device|default:"No box assigned" }} · {{ n_readings|intcomma }} readings{% endblock %}
+{% block subtitle %}<span data-live id="batch-subtitle">Stored {{ batch.stored_at|date:"d M Y, H:i" }} · {{ batch.device|default:"No box assigned" }} · {{ n_readings|intcomma }} readings</span>{% endblock %}
 {% block back %}{% url 'monitor:batches' as back_url %}{% include "monitor/_back.html" with url=back_url label="Batches" %}{% endblock %}
 {% block actions %}
   {% if batch.is_active %}
+    {% include "monitor/_live.html" %}
     <form method="post" action="{% url 'monitor:batch_action' batch.pk %}" style="display:inline">{% csrf_token %}
       <button class="btn" name="action" value="sold" data-confirm="Batch {{ batch.code }} leaves storage and stops appearing in the sell-first list." data-confirm-title="Mark batch {{ batch.code }} as sold?" data-confirm-ok="Mark sold">Mark sold</button>
     </form>
@@ -24,13 +25,13 @@
 
 {% block content %}
 {% if not latest %}
-  <div class="card"><div class="empty">
+  <div class="card" data-live id="batch-waiting"><div class="empty">
     <div style="font-size:15px;color:var(--text);font-weight:600;margin-bottom:6px">Waiting for the first reading</div>
     Set <code>BATCH_ID = "{{ batch.code }}"</code> on the ESP32, or run <code>python manage.py simulate_device</code>.
   </div></div>
 {% else %}
 <section class="hero">
-  <div class="card predict-card">
+  <div class="card predict-card" data-live id="batch-predict">
     <div class="predict-label">{% if batch.is_active %}Predicted shelf life left{% else %}Shelf life left at last reading{% endif %}</div>
     <div class="predict-value num">{{ result.days_left }}<small>days</small></div>
     <div class="predict-action {{ result.state }}">
@@ -58,7 +59,7 @@
   </div>
 </section>
 
-<section class="sensors">
+<section class="sensors" data-live id="batch-sensors">
   <div class="card sensor">
     <div class="sensor-name">Temperature <span>DHT22</span></div>
     <div class="sensor-value num">{{ latest.temp_c|floatformat:1 }}<small> °C</small></div>
@@ -99,7 +100,7 @@
 </section>
 
 <section class="grid grid-halves">
-  <div class="card">
+  <div class="card" data-live id="batch-rules">
     <div class="card-head"><div><h2>Sensor rules</h2><div class="hint">Correlation rules C1–C5 that apply right now</div></div></div>
     <div class="card-body">
       {% if result.rules %}
@@ -113,7 +114,7 @@
       {% endif %}
     </div>
   </div>
-  <div class="card">
+  <div class="card" data-live id="batch-alerts">
     <div class="card-head"><h2>Alerts for this batch</h2><a class="btn btn-sm" href="{% url 'monitor:alerts' %}?show=all">All alerts</a></div>
     <div class="alert-list">
       {% for a in alerts %}
@@ -135,12 +136,11 @@
 {% endblock %}
 
 {% block scripts %}
+{% if batch.is_active %}<script>SP.live();</script>{% endif %}
 {% if latest %}
 <script>
 (() => {
-  document.querySelectorAll(".alert-icon").forEach((el) => {
-    const lvl = [...el.classList].find((c) => SP.ICONS[c]); if (lvl) el.innerHTML = SP.ICONS[lvl];
-  });
+  SP.decorate();
   const url = "{% url 'monitor:api_batch_series' batch.pk %}";
   const charts = {};
 
@@ -185,7 +185,7 @@
     hours = b.dataset.h; load(hours);
   });
   load(hours);
-  {% if batch.is_active %}setInterval(() => load(hours), 30000);{% endif %}
+  {% if batch.is_active %}setInterval(() => load(hours), 5000);{% endif %}
 })();
 </script>
 {% endif %}

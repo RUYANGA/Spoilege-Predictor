@@ -3,9 +3,10 @@
 {% block title %}Device & API{% endblock %}
 {% block heading %}Device &amp; API{% endblock %}
 {% block subtitle %}Connect the ESP32 storage box to this server{% endblock %}
+{% block actions %}{% include "monitor/_live.html" %}{% endblock %}
 
 {% block content %}
-<section class="card">
+<section class="card" data-live id="device-boxes">
   <div class="card-head"><h2>Storage boxes</h2><span class="hint">{{ total_readings|intcomma }} readings stored</span></div>
   <div class="table-wrap">
     <table class="table">
@@ -97,3 +98,5 @@ const char* PRODUCE    = "tomato";</pre>
   </div>
 </section>
 {% endblock %}
+
+{% block scripts %}<script>SP.live();</script>{% endblock %}

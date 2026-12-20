@@ -38,7 +38,7 @@
 
 <section class="card">
   <div class="card-head">
-    <div><h2>Sell-first list</h2><div class="hint">Batches ranked by predicted days left · refreshes every 15 s</div></div>
+    <div><h2>Sell-first list</h2><div class="hint">Batches ranked by predicted days left · refreshes every 5 s</div></div>
     <a class="btn btn-sm" href="{% url 'monitor:batches' %}">All batches</a>
   </div>
   <div class="table-wrap">
@@ -95,6 +95,9 @@
     $("k-hum").innerHTML = k.avg_humidity === null ? "—" : `${k.avg_humidity}<small>% RH</small>`;
     $("k-hum-foot").textContent = k.avg_humidity > 85 ? "Humid · mould risk" : "In range · 60–85%";
     $("k-alerts").textContent = k.open_alerts;
+    const badge = k.open_alerts ? `<span class="badge">${k.open_alerts}</span>` : "";
+    $("nav-alerts").innerHTML = badge;
+    $("nav-alerts-mobile").innerHTML = k.open_alerts ? `<a class="badge-link" href="{% url 'monitor:alerts' %}" aria-label="${k.open_alerts} open alerts">${badge}</a>` : "";
     $("k-alerts-foot").textContent = k.critical_alerts ? `${k.critical_alerts} critical` : "None critical";
   }
 
@@ -161,8 +164,8 @@
   }
 
   loadStatus(); loadChart();
-  setInterval(loadStatus, 15000);
-  setInterval(loadChart, 60000);
+  setInterval(loadStatus, 5000);
+  setInterval(loadChart, 15000);
 })();
 </script>
 {% endblock %}
