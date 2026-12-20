@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import views, views_sensors
 
 app_name = "monitor"
 
@@ -12,6 +12,10 @@ urlpatterns = [
     path("alerts/", views.alert_list, name="alerts"),
     path("alerts/<int:pk>/resolve/", views.alert_resolve, name="alert_resolve"),
     path("device/", views.device_page, name="device"),
+    path("sensors/", views_sensors.sensors_page, name="sensors"),
+    path("sensors/graph/", views_sensors.sensor_graph, name="sensor_graph"),
+    path("sensors/export.csv", views_sensors.export_csv, name="sensor_export"),
+    path("api/sensors/series/", views_sensors.api_sensor_series, name="api_sensor_series"),
     path("device/test-email/", views.alert_email_test, name="alert_email_test"),
     # JSON API
     path("api/readings/", views.api_readings, name="api_readings"),

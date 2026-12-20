@@ -43,7 +43,7 @@
       <div><dt>Days stored</dt><dd class="num">{{ batch.days_stored|floatformat:1 }} / {{ batch.shelf_life_days }}</dd></div>
       <div><dt>Method</dt><dd>{{ result.method }}</dd></div>
       <div><dt>Gas rate</dt><dd class="num">{{ result.features.gas_rate|floatformat:2 }} / day</dd></div>
-      <div><dt>Weight loss rate</dt><dd class="num">{{ result.features.loss_rate|floatformat:2 }} % / day</dd></div>
+      <div><dt>Weight loss rate</dt><dd class="num">{% if latest.weight_g is not None and batch.initial_weight_g %}{{ result.features.loss_rate|floatformat:2 }} % / day{% else %}<span class="muted">not measured</span>{% endif %}</dd></div>
     </dl>
     {% if batch.spoiled_at %}<div class="hint muted">Real spoil time: {{ batch.spoiled_at|date:"d M, H:i" }}</div>{% endif %}
   </div>
@@ -77,9 +77,27 @@
   </div>
   <div class="card sensor">
     <div class="sensor-name">Weight lost <span>HX711</span></div>
-    <div class="sensor-value num">{{ latest.weight_loss_pct|floatformat:1 }}<small> %</small></div>
-    <span class="pill {% if result.classes.loss == 'High' %}spoiling{% elif result.classes.loss == 'Medium' %}ripe{% else %}fresh{% endif %}">{{ result.classes.loss }} loss</span>
-    {% if latest.weight_g %}<span class="muted" style="font-size:12px;margin-left:6px">{{ latest.weight_g|floatformat:0|intcomma }} g</span>{% endif %}
+    {% if latest.weight_g is not None and not batch.initial_weight_g %}
+      <div class="sensor-value num">{{ latest.weight_g|floatformat:0 }}<small> g</small></div>
+      <span class="pill neutral">Start weight not set</span>
+      <div class="sensor-note">Weight loss starts once the starting weight is saved: <a href="{% url 'monitor:sensors' %}#scale">Sensors → Scale → step 3</a> (or <code>n</code> on the board).</div>
+    {% elif latest.weight_g is not None %}
+      <div class="sensor-value num">{{ latest.weight_loss_pct|floatformat:1 }}<small> %</small></div>
+      {% if latest.weight_loss_pct < 0 %}
+      <span class="pill neutral" title="The produce weighs more than at the start: something was added, or the scale needs re-zeroing">Gained weight</span>
+      {% else %}
+      <span class="pill {% if result.classes.loss == 'High' %}spoiling{% elif result.classes.loss == 'Medium' %}ripe{% else %}fresh{% endif %}">{{ result.classes.loss }} loss</span>
+      {% endif %}
+      <span class="muted" style="font-size:12px;margin-left:6px">{{ latest.weight_g|floatformat:0|intcomma }} g</span>
+    {% elif weight_fault %}
+      <div class="sensor-value num muted">—</div>
+      <span class="pill spoiling">Sensor fault</span>
+      <div class="sensor-note">{{ weight_fault }}. Check the load-cell wiring: <a href="{% url 'monitor:sensors' %}#scale">Sensors → Scale</a>.</div>
+    {% else %}
+      <div class="sensor-value num muted">—</div>
+      <span class="pill neutral" title="The board only sends raw weight until the scale is calibrated">Not measured</span>
+      <div class="sensor-note">Scale not calibrated: <a href="{% url 'monitor:sensors' %}#scale">Sensors → Scale</a>.</div>
+    {% endif %}
   </div>
   <div class="card sensor">
     <div class="sensor-name">Lid <span>MC-38</span></div>
@@ -95,7 +113,14 @@
   </div>
   <div class="card">
     <div class="card-head"><div><h2>Weight loss</h2><div class="hint">% of the starting weight lost as water</div></div></div>
-    <div class="card-body"><div class="chart-box"><canvas id="loss-chart"></canvas></div></div>
+    <div class="card-body"><div class="chart-box"><canvas id="loss-chart"></canvas>
+      <div class="chart-empty" id="loss-empty" hidden>
+        <b>No weight loss data yet</b>
+        <span>Calibrate the scale and save the starting weight on
+          <a href="{% url 'monitor:sensors' %}#scale">Sensors &amp; calibration → Scale</a>
+          (1 empty tray → Set zero, 2 known weight → Set span, 3 produce → Set starting weight).
+          Weight loss appears here from the next record.</span>
+      </div></div></div>
   </div>
 </section>
 
@@ -176,6 +201,7 @@
     set("env-chart", [d.temp_c, d.humidity]);
     set("gas-chart", [d.gas_index, flat(1.3), flat(2.0)]);
     set("loss-chart", [d.weight_loss_pct, flat(2), flat(5)]);
+    document.getElementById("loss-empty").hidden = d.weight_loss_pct.some((v) => v !== null);
   }
 
   let hours = "72";

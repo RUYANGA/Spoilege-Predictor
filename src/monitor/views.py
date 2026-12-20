@@ -31,7 +31,8 @@ def _batch_summary(batch):
         "humidity": latest.humidity if latest else None,
         "gas_index": latest.gas_index if latest else None,
         "weight_g": latest.weight_g if latest else None,
-        "weight_loss_pct": latest.weight_loss_pct if latest else None,
+        # without a calibrated weight there is no weight loss to show (the stored 0 is a placeholder)
+        "weight_loss_pct": latest.weight_loss_pct if latest and latest.weight_g is not None and batch.initial_weight_g else None,
         "door_class": latest.door_class if latest else None,
         "days_left": result["days_left"] if result else None,
         "baseline": result["baseline"] if result else None,
@@ -101,8 +102,13 @@ def batch_detail(request, pk):
     latest = batch.latest_reading()
     result = services.predict(batch, latest) if latest else None
     alerts = batch.alerts.all()[:8]
+    weight_fault = None
+    if latest is not None and latest.weight_g is None:
+        m = latest.measurements.filter(sensor__sensor_id__endswith="/hx711").only("detail").first()
+        weight_fault = (m.detail or {}).get("fault") if m else None
     return render(request, "monitor/batch_detail.html", {
         "page": "batches", "batch": batch, "latest": latest, "result": result, "alerts": alerts,
+        "weight_fault": weight_fault,
         "n_readings": batch.readings.count(),
     })
 
@@ -243,7 +249,7 @@ def api_status(request):
 def _downsample(qs, max_points=360):
     n = qs.count()
     step = max(n // max_points, 1)
-    rows = list(qs.values("ts", "temp_c", "humidity", "gas_index", "weight_loss_pct", "openings"))
+    rows = list(qs.values("ts", "temp_c", "humidity", "gas_index", "weight_g", "weight_loss_pct", "openings"))
     return rows[::step] + ([rows[-1]] if rows and (n - 1) % step else [])
 
 
@@ -263,7 +269,9 @@ def api_batch_series(request, pk):
         "temp_c": [round(r["temp_c"], 1) for r in rows],
         "humidity": [round(r["humidity"], 1) for r in rows],
         "gas_index": [round(r["gas_index"], 2) for r in rows],
-        "weight_loss_pct": [round(r["weight_loss_pct"], 2) for r in rows],
+        "weight_loss_pct": [round(r["weight_loss_pct"], 2) if r["weight_g"] is not None and batch.initial_weight_g else None
+                            for r in rows],
+        "weight_g": [round(r["weight_g"], 1) if r["weight_g"] is not None else None for r in rows],
     })
 
 

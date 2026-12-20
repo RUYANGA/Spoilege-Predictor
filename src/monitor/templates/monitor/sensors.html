@@ -1,0 +1,188 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}Sensors &amp; calibration{% endblock %}
+{% block heading %}Sensors &amp; calibration{% endblock %}
+{% block subtitle %}Each sensor's id, raw signal, conversion to units and reference calibration{% endblock %}
+{% block actions %}
+  {% include "monitor/_live.html" %}
+  <a class="btn" href="{% url 'monitor:sensor_graph' %}">Open graph</a>
+  <a class="btn btn-primary" href="{% url 'monitor:sensor_export' %}">Export CSV</a>
+{% endblock %}
+
+{% block content %}
+<section class="card" data-live id="collection">
+  <div class="card-head">
+    <div><h2>Data collection</h2><div class="hint">Target: {{ stats.target|intcomma }} records, every sensor stored with the same timestamp</div></div>
+    <span class="pill {% if stats.records >= stats.target %}fresh{% else %}info{% endif %}">{{ stats.pct }} %</span>
+  </div>
+  <div class="card-body">
+    <div class="bar progress"><i style="width:{{ stats.pct }}%"></i></div>
+    <div class="stat-row">
+      <div><span>Records</span><b class="num">{{ stats.records|intcomma }}</b></div>
+      <div><span>With raw sensor data</span><b class="num">{{ stats.frames|intcomma }}</b></div>
+      <div><span>Sensor measurements</span><b class="num">{{ stats.measurements|intcomma }}</b></div>
+      <div><span>Rate (last 10 min)</span><b class="num">{{ stats.per_min }} / min</b></div>
+      <div><span>Still needed</span><b class="num">{% if stats.left %}{{ stats.left|intcomma }}{% if stats.eta_h %} · ≈ {{ stats.eta_h }} h{% endif %}{% else %}Done{% endif %}</b></div>
+      <div><span>First → last record</span><b>{% if stats.first %}{{ stats.first|date:"d M H:i" }} → {{ stats.last|date:"d M H:i:s" }}{% else %}—{% endif %}</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="card scale-card" data-live id="scale">
+  <div class="card-head">
+    <div><h2>Scale (HX711 load cell)</h2><div class="hint">Calibrate here once; the weight then shows in grams everywhere</div></div>
+    {% if scale and scale.grams is not None %}<span class="pill fresh">Calibrated</span>{% elif scale %}<span class="pill ripe">Not calibrated</span>{% endif %}
+  </div>
+  <div class="card-body">
+  {% if not scale %}
+    <div class="empty" style="padding:18px">No weight data has arrived yet. Start the USB reader: <code>./scripts/read_serial.sh</code></div>
+  {% else %}
+    <div class="scale-now">
+      <div><span>Weight now</span><b class="num big">{% if scale.grams is not None %}{{ scale.grams|floatformat:1 }} g{% else %}—{% endif %}</b></div>
+      <div><span>Raw signal (latest, spikes removed)</span><b class="num">{% if scale.raw is not None %}{{ scale.raw|floatformat:0|intcomma }}{% else %}no data{% endif %}</b></div>
+      <div><span>Signal stability</span>
+        {% if scale.spread is None %}<b>—</b>
+        {% elif scale.noisy %}<b class="bad">Unstable ±{{ scale.spread|floatformat:0|intcomma }}</b>
+        {% else %}<b class="good">Steady ±{{ scale.spread|floatformat:0|intcomma }}</b>{% endif %}</div>
+      <div><span>Batch starting weight</span><b class="num">{% if scale.batch and scale.batch.initial_weight_g %}{{ scale.batch.initial_weight_g|floatformat:1 }} g · Batch {{ scale.batch.code }}{% else %}not set{% endif %}</b></div>
+    </div>
+    {% if scale.fault %}
+      <div class="scale-warn"><b>Weight sensor fault:</b> {{ scale.fault }}. These readings are kept as raw counts only and are not shown as grams.
+        Check the four load-cell wires (red E+, black E−, white A−, green A+), the HX711 VCC/GND/DT/SCK wires, and that the load cell is screwed down and not touching anything.
+        When the raw value is steady again, re-do <b>Set zero</b>, <b>Set span</b> and <b>Set starting weight</b>.</div>
+    {% elif scale.noisy %}
+      <div class="scale-warn">The raw value jumps a lot even though nothing changes. Grams will not be reliable until the wiring is fixed:
+        press the load-cell wires (red E+, black E−, white A−, green A+) and the HX711 wires firmly, and make sure the bar can bend freely.</div>
+    {% endif %}
+    {% if user.is_staff %}
+    <ol class="scale-steps">
+      <li class="{% if scale.step == 1 %}current{% elif scale.step > 1 %}done{% endif %}">
+        <div><b>1 · Empty the tray</b><span>Remove everything, wait about 20 s so the reading settles.</span></div>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="scale_zero">
+          <button class="btn {% if scale.step == 1 %}btn-primary{% endif %}">Set zero</button></form>
+      </li>
+      <li class="{% if scale.step == 2 %}current{% elif scale.step > 2 %}done{% endif %}">
+        <div><b>2 · Put a known weight on</b><span>e.g. a sealed 500 g pack, or your tool weighed on a kitchen scale. Wait about 20 s, enter its mass.</span></div>
+        <form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="scale_span">
+          <input type="number" name="mass" min="1" step="0.1" placeholder="grams" required value="500">
+          <button class="btn {% if scale.step == 2 %}btn-primary{% endif %}">Set span</button></form>
+      </li>
+      <li class="{% if scale.step == 3 %}current{% endif %}">
+        <div><b>3 · Put the produce on</b><span>Wait about 20 s, then save its weight as the batch's starting weight (W0). Weight loss is measured from it.</span></div>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="scale_start">
+          <button class="btn {% if scale.step == 3 %}btn-primary{% endif %}">Set starting weight</button></form>
+      </li>
+    </ol>
+    {% endif %}
+    <div class="hint muted" style="margin-top:10px">Formula: grams = (raw − zero) / counts-per-gram{% if scale.scale %} · zero {{ scale.tare|floatformat:0|intcomma }}, {{ scale.scale|floatformat:2 }} counts/g{% endif %}.
+      Each value is the median of the last readings, so single spikes are ignored. Changes show after about 15–20 s.</div>
+  {% endif %}
+  </div>
+</section>
+
+<section class="card" data-live id="sensor-table">
+  <div class="card-head"><div><h2>Sensors</h2><div class="hint">Unique id per channel · latest record · average of the last 60 s</div></div></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Sensor id</th><th>Module · quantity</th><th>Raw (latest)</th><th>Converted</th><th>Calibrated</th><th>Correction</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for r in rows %}{% with s=r.sensor m=r.latest %}
+        <tr>
+          <td><code>{{ s.sensor_id }}</code></td>
+          <td><strong>{{ s.model }}</strong><br><span class="muted" style="font-size:12px">{{ s.quantity }}</span></td>
+          <td class="num">{% if m and m.raw is not None %}{{ m.raw|floatformat:"-1" }}{% else %}—{% endif %}<br><span class="muted" style="font-size:12px">{{ s.raw_unit }}</span>
+            {% if m.detail.volts %}<br><span class="muted" style="font-size:12px">{{ m.detail.volts }} V · Rs {{ m.detail.rs_kohm }} kΩ</span>{% endif %}</td>
+          <td class="num">{% if m and m.value is not None %}{{ m.value|floatformat:2 }} {{ s.unit }}{% else %}<span class="muted">{{ m.detail.note|default:"—" }}</span>{% endif %}</td>
+          <td class="num"><b>{% if m and m.calibrated is not None %}{{ m.calibrated|floatformat:2 }} {{ s.unit }}{% else %}—{% endif %}</b></td>
+          <td class="num">{% if s.kind == "door" %}<span class="muted">not needed</span>{% elif s.is_calibrated %}× {{ s.gain|floatformat:4 }} {% if s.offset >= 0 %}+{% else %}−{% endif %} {{ s.offset|floatformat:3|cut:"-" }}<br><span class="muted" style="font-size:12px">{{ s.reference }} · {{ s.calibrated_at|date:"d M H:i" }}</span>{% else %}<span class="pill neutral plain">Not calibrated</span>{% endif %}</td>
+          <td>{% if m %}<span class="pill {% if r.n60 %}fresh{% else %}neutral{% endif %}">{% if r.n60 %}Live{% else %}Silent{% endif %}</span><br><span class="muted" style="font-size:12px">{{ m.reading.ts|naturaltime }}</span>{% else %}<span class="pill neutral">No data</span>{% endif %}</td>
+        </tr>
+      {% endwith %}{% empty %}
+        <tr><td colspan="7"><div class="empty">No sensor has reported yet. Upload <code>firmware/spoilage_console</code> and run <code>./scripts/read_serial.sh</code>.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid grid-halves">
+  <div class="card">
+    <div class="card-head"><div><h2>Conversion formulas</h2><div class="hint">Raw signal → engineering units (same formulas on the board and the server)</div></div></div>
+    <div class="card-body formulas">
+      <div class="formula"><b>Temperature · DHT22</b><code>T [°C] = raw / 10</code><span>The DHT22 sends a 16-bit word in steps of 0.1 °C (bit 15 = sign).</span></div>
+      <div class="formula"><b>Relative humidity · DHT22</b><code>RH [%] = raw / 10</code><span>16-bit word in steps of 0.1 % RH.</span></div>
+      <div class="formula"><b>Gas · MQ-135</b><code>V = raw / {{ consts.adc_max }} × {{ consts.vref }} V</code><code>Rs = RL × ({{ consts.vcc }} − V) / V,  RL = {{ consts.rl|floatformat:0 }} kΩ</code><code>gas index = R0 / Rs</code>
+        <span>raw = mean of 20 ADC samples (12 bit). R0 = Rs in clean air when the batch starts (<code>n</code>), so fresh = 1.0, ripening ≥ 1.3, spoiling &gt; 2.0.</span></div>
+      <div class="formula"><b>Weight · HX711 + load cell</b><code>W [g] = (raw − tare) / scale</code><code>scale = (raw₅₀₀ − tare) / 500 g</code><code>weight loss [%] = (W0 − W) / W0 × 100</code>
+        <span>tare = raw with the empty tray (<code>t</code>), raw₅₀₀ = raw with the 500 g reference (<code>c</code>), W0 = weight when the batch starts (<code>n</code>).</span></div>
+      <div class="formula"><b>Lid · MC-38</b><code>open = raw (1 = magnet away)</code><span>Pull-up input: closed = 0, open = 1. "Left open" after 5 min, "Opened often" above 5 openings per hour.</span></div>
+      <div class="formula"><b>Reference correction (all sensors)</b><code>calibrated = gain × converted + offset</code>
+        <span>One point: gain = 1, offset = reference − reading. Two points: gain = (ref₂ − ref₁) / (read₂ − read₁), offset = ref₁ − gain × read₁.</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><div><h2>Calibrate against a reference</h2><div class="hint">Put the reference next to the sensor, let both settle, then enter the reference value</div></div></div>
+    <div class="card-body">
+      {% if user.is_staff %}
+      <form method="post" class="form">{% csrf_token %}
+        {% for e in form.non_field_errors %}<div class="error">{{ e }}</div>{% endfor %}
+        {% for field in form %}
+          {% if field.name == "reference_2" %}<div class="form-row">{% endif %}
+          {% if field.name == "reference_1" %}<div class="form-row">{% endif %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% for e in field.errors %}<div class="error">{{ e }}</div>{% endfor %}
+            {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+          </div>
+          {% if field.name == "reading_1" or field.name == "reading_2" %}</div>{% endif %}
+        {% endfor %}
+        <button class="btn btn-primary" type="submit">Save calibration</button>
+      </form>
+      <div class="hint muted ref-list">
+        <b>Suggested references</b>
+        <ul>
+          <li><b>Temperature:</b> calibrated digital thermometer next to the DHT22; 2nd point: ice-water bath (0 °C) or warm water checked with the thermometer.</li>
+          <li><b>Humidity:</b> calibrated hygrometer, or the saturated-salt test (table salt + few drops of water in a closed jar = 75 % RH after 6–8 h).</li>
+          <li><b>Weight:</b> known masses (500 g pack, 1 kg pack) checked on a kitchen scale; use two masses for a two-point check.</li>
+          <li><b>Gas:</b> clean outdoor air = 1.0 (set with <code>n</code> on the board); check a 2nd point with a ripe banana in the closed box.</li>
+        </ul>
+      </div>
+      {% else %}
+        <div class="empty" style="padding:18px">Only admins can calibrate sensors.</div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="card" data-live id="calibration-history">
+  <div class="card-head"><div><h2>Calibration history</h2><div class="hint">Every comparison with a reference, newest first</div></div></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>When</th><th>Sensor</th><th>Reference</th><th>Points (reference ↔ sensor)</th><th>Result</th><th>By</th>{% if user.is_staff %}<th></th>{% endif %}</tr></thead>
+      <tbody>
+      {% for c in calibrations %}
+        <tr>
+          <td>{{ c.created_at|date:"d M Y, H:i" }}</td>
+          <td><code>{{ c.sensor.sensor_id }}</code></td>
+          <td>{{ c.reference_name }}{% if c.note %}<br><span class="muted" style="font-size:12px">{{ c.note }}</span>{% endif %}</td>
+          <td class="num">{% if c.note == "reset" %}—{% else %}{{ c.reference_1|floatformat:2 }} ↔ {{ c.reading_1|floatformat:2 }}{% if c.reference_2 is not None %}<br>{{ c.reference_2|floatformat:2 }} ↔ {{ c.reading_2|floatformat:2 }}{% endif %}{% endif %}</td>
+          <td class="num">{% if c.note == "reset" %}Reset{% else %}{{ c.method }}<br><span class="muted" style="font-size:12px">× {{ c.gain|floatformat:4 }} {% if c.offset >= 0 %}+{% else %}−{% endif %} {{ c.offset|floatformat:3|cut:"-" }}</span>{% endif %}</td>
+          <td class="muted">{{ c.created_by|default:"—" }}</td>
+          {% if user.is_staff %}<td>{% if c.sensor.is_calibrated and c.sensor.calibrated_at == c.created_at %}
+            <form method="post" data-confirm="New records from {{ c.sensor.sensor_id }} will use the plain conversion again." data-confirm-title="Remove this correction?" data-confirm-ok="Remove">{% csrf_token %}
+              <input type="hidden" name="action" value="reset"><input type="hidden" name="sensor_pk" value="{{ c.sensor.pk }}">
+              <button class="btn btn-sm">Remove</button>
+            </form>{% endif %}</td>{% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="7"><div class="empty">No calibration yet.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}<script>SP.decorate(); SP.live();</script>{% endblock %}

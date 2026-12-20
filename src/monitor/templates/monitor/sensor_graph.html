@@ -1,0 +1,382 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}Sensor graph{% endblock %}
+{% block heading %}Sensor graph{% endblock %}
+{% block subtitle %}All sensors on one graph with a shared time axis · {{ stats.records|intcomma }} records stored{% endblock %}
+{% block actions %}
+  <span class="live"><span class="dot pulse" id="live-dot"></span><span id="live-text">Loading…</span></span>
+  <a class="btn" id="export-link" href="{% url 'monitor:sensor_export' %}">Export this range (CSV)</a>
+{% endblock %}
+
+{% block content %}
+<section class="legend-cards" id="legend-cards"></section>
+
+<section class="card">
+  <div class="card-head graph-toolbar">
+    <div class="tabs" id="range-tabs" aria-label="Time range">
+      <button data-span="600000">10 min</button>
+      <button data-span="3600000" class="active">1 h</button>
+      <button data-span="21600000">6 h</button>
+      <button data-span="86400000">24 h</button>
+      <button data-span="all">All</button>
+    </div>
+    <label class="batch-pick">Batch
+      <select id="batch-select"><option value="">All batches</option></select>
+    </label>
+    <form class="range-form" id="range-form">
+      <label>From <input type="datetime-local" id="from" step="1"></label>
+      <label>To <input type="datetime-local" id="to" step="1"></label>
+      <button class="btn btn-sm" type="submit">Show</button>
+    </form>
+    <div class="tabs" id="mode-tabs" aria-label="Layout">
+      <button data-mode="lanes" class="active" title="Each sensor in its own band, in its real unit, over one shared time axis">Lanes</button>
+      <button data-mode="overlay" title="All lines on top of each other, each with its own y-axis">Overlay</button>
+      <button data-mode="norm" title="Every line scaled to 0–100 % of its range in view">Normalised</button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="graph-meta">
+      <span id="range-label">—</span>
+      <span class="muted" id="points-label"></span>
+      <button class="btn btn-sm" id="reset-zoom" hidden>Reset zoom</button>
+    </div>
+    <div class="chart-box graph" id="graph-box">
+      <canvas id="sensor-chart"></canvas>
+      <div class="zoom-sel" id="zoom-sel" hidden></div>
+    </div>
+    <div class="hint muted graph-help">
+      <b>How to read it:</b> time runs left → right and is the same for every sensor. Point at the graph to see every sensor's value
+      at that moment. The strip above the graph names the batch in the box at each time. Drag across it to zoom in. Click a sensor card above to hide or show it. Shaded areas mean no records were received
+      (board unplugged or reader stopped).
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const API = "{% url 'monitor:api_sensor_series' %}", EXPORT = "{% url 'monitor:sensor_export' %}";
+  const $ = (id) => document.getElementById(id);
+  const SERIES = [
+    { key: "temp_c", name: "Temperature", id: "box-01/dht22-t", unit: "°C", color: "#c8372d", d: 1,
+      empty: "Check the DHT22 wiring." },
+    { key: "humidity", name: "Humidity", id: "box-01/dht22-h", unit: "% RH", color: "#2f6fb3", d: 1,
+      empty: "Check the DHT22 wiring." },
+    { key: "gas_index", name: "Gas index", id: "box-01/mq135", unit: "R0/Rs", color: "#1f7a4d", d: 2,
+      empty: "Check the MQ-135 wiring." },
+    { key: "weight_g", name: "Weight", id: "box-01/hx711", unit: "g", color: "#b86e00", d: 0,
+      empty: "Calibrate the scale: send t (empty tray), c (500 g), n (produce)." },
+    { key: "door_open", name: "Lid", id: "box-01/mc38", unit: "", color: "#8a4fbf", d: 0, step: true,
+      empty: "Fit the MC-38 and set HAS_DOOR = true in the firmware." },
+  ];
+  const hidden = new Set();
+  let mode = "lanes", span = 3600000, fixed = null, last = null, gaps = [], batch = "", segments = [];
+  const STRIP_H = 24, STRIP_COLORS = ["#e9f5ee", "#eef3fb", "#fbf3e6", "#f4eefa", "#fbeceb"];
+  const batchName = (id) => { const b = last?.batches.find((x) => x.id === id); return b ? `Batch ${b.code} · ${b.produce}` : "No batch"; };
+
+  /* ---------- plugins: shaded gaps and a vertical crosshair ---------- */
+  const gapPlugin = {
+    id: "gaps",
+    beforeDatasetsDraw(c) {
+      const { ctx, chartArea: a, scales: { x } } = c;
+      ctx.save();
+      gaps.forEach(([g1, g2]) => {
+        const p1 = Math.max(x.getPixelForValue(g1), a.left), p2 = Math.min(x.getPixelForValue(g2), a.right);
+        if (p2 - p1 < 2) return;
+        ctx.fillStyle = "rgba(120, 132, 124, .10)";
+        ctx.fillRect(p1, a.top, p2 - p1, a.bottom - a.top);
+        if (p2 - p1 > 70) {
+          ctx.fillStyle = "#8a978d"; ctx.font = "12px Inter, system-ui, sans-serif"; ctx.textAlign = "center";
+          ctx.fillText("No data", (p1 + p2) / 2, a.top + 16);
+        }
+      });
+      ctx.restore();
+    },
+  };
+  // Strip above the plot: which batch was in the box at each moment.
+  const batchStrip = {
+    id: "batchStrip",
+    afterDraw(c) {
+      if (!segments.length) return;
+      const { ctx, chartArea: a, scales: { x } } = c, top = a.top - STRIP_H - 6;
+      ctx.save();
+      segments.forEach((sg, i) => {
+        const p1 = Math.max(x.getPixelForValue(sg.from), a.left), p2 = Math.min(x.getPixelForValue(sg.to), a.right);
+        if (p2 - p1 < 1) return;
+        ctx.fillStyle = STRIP_COLORS[sg.color % STRIP_COLORS.length];
+        ctx.fillRect(p1, top, p2 - p1, STRIP_H);
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(p1, top, p2 - p1, STRIP_H);
+        const label = batchName(sg.batch);
+        ctx.fillStyle = "#1d3327"; ctx.font = "600 12px Inter, system-ui, sans-serif"; ctx.textBaseline = "middle";
+        const w = ctx.measureText(label).width;
+        if (p2 - p1 > w + 14) { ctx.textAlign = "left"; ctx.fillText(label, p1 + 8, top + STRIP_H / 2); }
+        else if (p2 - p1 > 40) { ctx.textAlign = "left"; ctx.fillText(label.split(" · ")[0], p1 + 6, top + STRIP_H / 2); }
+      });
+      ctx.restore();
+    },
+  };
+
+  const crosshair = {
+    id: "crosshair",
+    afterDatasetsDraw(c) {
+      const act = c.tooltip?.getActiveElements?.();
+      if (!act || !act.length) return;
+      const { ctx, chartArea: a } = c, px = act[0].element.x;
+      ctx.save(); ctx.strokeStyle = "rgba(15, 34, 25, .35)"; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); ctx.restore();
+    },
+  };
+
+  // Plain objects built fresh on every update: Chart.js must never get its own option proxies back.
+  function xScale(min, max) {
+    return { type: "time", min, max, position: "bottom",
+      time: { tooltipFormat: "dd MMM yyyy, HH:mm:ss", displayFormats: { second: "HH:mm:ss", minute: "HH:mm", hour: "dd MMM HH:mm" } },
+      ticks: { maxRotation: 0, autoSkipPadding: 28 }, grid: { color: "#f1f4f0" } };
+  }
+
+  const chart = new Chart($("sensor-chart"), {
+    type: "line",
+    data: { datasets: SERIES.map((s) => ({
+      label: s.name, data: [], borderColor: s.color, backgroundColor: s.color + "1f",
+      stepped: s.step || false, borderWidth: 2, tension: s.step ? 0 : 0.25, spanGaps: false, yAxisID: "y_" + s.key,
+    })) },
+    options: {
+      animation: false, normalized: true, parsing: false,
+      interaction: { mode: "index", intersect: false },
+      layout: { padding: { right: 8, top: STRIP_H + 10 } },
+      scales: { x: xScale() },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          filter: (ctx) => ctx.raw && ctx.raw.v !== null && ctx.raw.v !== undefined,
+          itemSort: (a, b) => a.datasetIndex - b.datasetIndex,
+          footerColor: "#d6eadc",
+          callbacks: {
+            footer: (items) => {
+              const i = items[0]; if (!i || !last) return "";
+              const t = i.raw.x, j = last.t.indexOf(t);
+              return j >= 0 ? batchName(last.batch[j]) : "";
+            },
+            label: (ctx) => {
+            const s = SERIES[ctx.datasetIndex], v = ctx.raw.v;
+            return s.key === "door_open" ? ` ${s.name}: ${v ? "open" : "closed"}` : ` ${s.name}: ${Number(v).toFixed(s.d)} ${s.unit}`;
+          } },
+        },
+      },
+    },
+    plugins: [gapPlugin, batchStrip, crosshair],
+  });
+
+  const hasData = (data, s) => data[s.key].some((v) => v !== null);
+  const visible = (data) => SERIES.filter((s) => !hidden.has(s.key) && hasData(data, s));
+
+  function axes(data) {
+    const scales = { x: xScale(data.from, data.to) }, shown = visible(data);
+    SERIES.forEach((s) => {
+      const title = { display: true, text: s.key === "door_open" ? "Lid" : `${s.name} (${s.unit})`, color: s.color, font: { weight: 600 } };
+      if (!shown.includes(s)) { scales["y_" + s.key] = { display: false }; return; }
+      if (mode === "lanes") {
+        const door = s.key === "door_open";
+        scales["y_" + s.key] = {
+          stack: "lanes", stackWeight: door ? 0.45 : 1, weight: -SERIES.indexOf(s), offset: true, position: "left", grace: door ? 0 : "12%",
+          title, border: { color: s.color }, grid: { color: "#f1f4f0" },
+          ticks: door ? { color: s.color, stepSize: 1, callback: (v) => (v === 1 ? "open" : v === 0 ? "closed" : "") }
+                      : { color: s.color, maxTicksLimit: 4 },
+          ...(door ? { min: -0.2, max: 1.2 } : {}),
+        };
+      } else if (mode === "overlay") {
+        const left = s.key === "temp_c" || s.key === "weight_g";
+        scales["y_" + s.key] = s.key === "door_open"
+          ? { display: false, min: -0.2, max: 6 }
+          : { position: left ? "left" : "right", grace: "8%", title, ticks: { color: s.color, maxTicksLimit: 6 },
+              grid: { drawOnChartArea: s.key === "temp_c", color: "#f1f4f0" } };
+      } else {
+        scales["y_" + s.key] = { display: false, min: -5, max: 105 };
+      }
+    });
+    if (mode === "norm") scales.y_norm = { position: "left", min: -5, max: 105, title: { display: true, text: "% of each sensor's range in view" },
+      ticks: { callback: (v) => (v >= 0 && v <= 100 ? v + " %" : "") }, grid: { color: "#f1f4f0" } };
+    return scales;   // lanes: a lower `weight` sits lower, so -index stacks them top to bottom in the order of SERIES (same order as the cards)
+  }
+
+  function findGaps(t) {
+    const d = [];
+    for (let i = 1; i < t.length; i++) d.push(t[i] - t[i - 1]);
+    const sorted = [...d].sort((a, b) => a - b), typical = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+    const limit = Math.max(30000, typical * 6), out = [];
+    d.forEach((dt, i) => dt > limit && out.push([t[i], t[i + 1]]));
+    return out;
+  }
+
+  function render(data) {
+    last = data;
+    gaps = findGaps(data.t);
+    const gapStarts = new Set(gaps.map((g) => g[0]));
+    segments = [];
+    const order = [...new Set(data.batch)];
+    data.t.forEach((t, j) => {
+      const b = data.batch[j], cur = segments[segments.length - 1];
+      if (cur && cur.batch === b && !gapStarts.has(data.t[j - 1])) cur.to = t;
+      else segments.push({ batch: b, from: t, to: t, color: order.indexOf(b) });
+    });
+    batchOptions(data);
+    SERIES.forEach((s, i) => {
+      const vals = data[s.key], present = vals.filter((v) => v !== null);
+      const lo = Math.min(...present), hi = Math.max(...present), range = hi - lo || 1;
+      const points = [];
+      data.t.forEach((t, j) => {
+        if (j && gapStarts.has(data.t[j - 1])) points.push({ x: data.t[j - 1] + 1, y: null, v: null });
+        const v = vals[j];
+        let y = v;
+        if (v !== null && mode === "norm") y = s.key === "door_open" ? v * 100 : ((v - lo) / range) * 100;
+        points.push({ x: t, y, v });
+      });
+      const ds = chart.data.datasets[i];
+      ds.data = points;
+      ds.hidden = hidden.has(s.key) || !present.length;
+      ds.fill = mode === "lanes" && !s.step ? "start" : false;
+    });
+    chart.options.scales = axes(data);
+    $("graph-box").style.height = mode === "lanes" ? `${110 + 125 * Math.max(visible(data).length, 1)}px` : "";
+    chart.resize();
+    chart.update("none");
+    cards(data);
+    const f = (ms) => new Date(ms).toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    const names = [...new Set(data.batch)].map(batchName);
+    $("range-label").textContent = `${f(data.from)} → ${f(data.to)}${names.length ? " · " + names.join(", ") : ""}`;
+    $("points-label").textContent = data.records
+      ? `${data.records.toLocaleString()} records${data.bucket > 1 ? ` · each point is the mean of ${data.bucket} records` : " · every record shown"}${gaps.length ? ` · ${gaps.length} gap${gaps.length > 1 ? "s" : ""} without data` : ""}`
+      : "No records in this window";
+    $("export-link").href = `${EXPORT}?from=${data.from}&to=${data.to}${batch ? `&batch=${batch}` : ""}`;
+  }
+
+  function batchOptions(data) {
+    const sel = $("batch-select"), want = [""].concat(data.batches.map((b) => String(b.id))).join(",");
+    if (sel.dataset.ids === want) return;   // keep the open dropdown stable between live updates
+    sel.dataset.ids = want;
+    sel.innerHTML = '<option value="">All batches</option>' + data.batches.map((b) =>
+      `<option value="${b.id}">Batch ${SP.esc(b.code)} · ${SP.esc(b.produce)} — ${SP.esc(b.status)}, from ${SP.esc(b.stored)}</option>`).join("");
+    sel.value = batch;
+  }
+
+  function cards(data) {
+    $("legend-cards").innerHTML = SERIES.map((s) => {
+      const v = data[s.key].filter((x) => x !== null), off = hidden.has(s.key);
+      if (!v.length) {
+        return `<div class="legend-card empty" style="--c:${s.color}">
+          <div class="lc-top"><span class="lc-swatch"></span><b>${s.name}</b></div>
+          <div class="lc-value">No data</div><div class="lc-foot">${SP.esc(s.empty)}</div></div>`;
+      }
+      const now = v[v.length - 1];
+      let value, foot;
+      if (s.key === "door_open") {
+        const opens = v.filter((x, i) => x && !v[i - 1]).length;
+        value = now ? "Open" : "Closed"; foot = `${opens} opening${opens === 1 ? "" : "s"} in view`;
+      } else {
+        const mean = v.reduce((a, b) => a + b, 0) / v.length;
+        value = `${now.toFixed(s.d)}<small>${s.unit}</small>`;
+        foot = `min ${Math.min(...v).toFixed(s.d)} · avg ${mean.toFixed(s.d)} · max ${Math.max(...v).toFixed(s.d)}`;
+      }
+      return `<button type="button" class="legend-card${off ? " off" : ""}" data-key="${s.key}" style="--c:${s.color}"
+          title="${off ? "Show" : "Hide"} ${s.name} on the graph" aria-pressed="${!off}">
+        <div class="lc-top"><span class="lc-swatch"></span><b>${s.name}</b><span class="lc-id">${s.id}</span></div>
+        <div class="lc-value">${value}</div><div class="lc-foot">${off ? "Hidden · click to show" : foot}</div></button>`;
+    }).join("");
+  }
+
+  async function load() {
+    let from, to;
+    if (fixed) ({ from, to } = fixed);
+    else if (span === "all") { from = 0; to = Date.now(); }
+    else { to = Date.now(); from = to - span; }
+    let data;
+    try {
+      const res = await fetch(`${API}?from=${from}&to=${to}${batch ? `&batch=${batch}` : ""}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status);
+      data = await res.json();
+    } catch (e) {
+      $("live-dot").className = "dot off"; $("live-text").textContent = "Server unreachable";
+      return;
+    }
+    try {
+      if (span === "all" && !fixed && data.first) data.from = data.first;
+      render(data);
+      $("live-dot").className = fixed ? "dot off" : "dot pulse";
+      $("live-text").textContent = fixed ? "Paused · zoomed window" : `Live · updated ${data.server_time}`;
+    } catch (e) {
+      console.error(e);
+      $("live-dot").className = "dot off"; $("live-text").textContent = "Graph error (see browser console)";
+    }
+    $("reset-zoom").hidden = !fixed;
+    const iso = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+    if (last && document.activeElement?.type !== "datetime-local") { $("from").value = iso(last.from); $("to").value = iso(last.to); }
+  }
+
+  /* ---------- controls ---------- */
+  $("legend-cards").addEventListener("click", (e) => {
+    const card = e.target.closest("[data-key]"); if (!card) return;
+    const k = card.dataset.key;
+    hidden.has(k) ? hidden.delete(k) : hidden.add(k);
+    if (last) render(last);
+  });
+  $("batch-select").addEventListener("change", (e) => {
+    batch = e.target.value;
+    // a single batch is easiest to read as a whole: show it from its first record
+    if (batch && !fixed) { span = "all"; document.querySelectorAll("#range-tabs button").forEach((x) => x.classList.toggle("active", x.dataset.span === "all")); }
+    load();
+  });
+  $("range-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    document.querySelectorAll("#range-tabs button").forEach((x) => x.classList.toggle("active", x === b));
+    span = b.dataset.span === "all" ? "all" : Number(b.dataset.span); fixed = null; load();
+  });
+  $("range-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const from = new Date($("from").value).getTime(), to = new Date($("to").value).getTime();
+    if (!(from < to)) return;
+    fixed = { from, to }; document.querySelectorAll("#range-tabs button").forEach((x) => x.classList.remove("active")); load();
+  });
+  $("mode-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    document.querySelectorAll("#mode-tabs button").forEach((x) => x.classList.toggle("active", x === b));
+    mode = b.dataset.mode; if (last) render(last);
+  });
+  $("reset-zoom").addEventListener("click", () => {
+    fixed = null;
+    (document.querySelector("#range-tabs .active") || document.querySelector('#range-tabs [data-span="3600000"]')).click();
+  });
+
+  // drag to zoom
+  const box = $("graph-box"), sel = $("zoom-sel");
+  let dragX = null;
+  const xAt = (e) => e.clientX - box.getBoundingClientRect().left;
+  box.addEventListener("mousedown", (e) => {
+    const a = chart.chartArea, x = xAt(e);
+    if (x < a.left || x > a.right) return;
+    dragX = x; sel.hidden = false; sel.style.left = x + "px"; sel.style.width = "0px";
+    sel.style.top = a.top + "px"; sel.style.height = a.bottom - a.top + "px";
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (dragX === null) return;
+    const a = chart.chartArea, x = Math.min(Math.max(xAt(e), a.left), a.right);
+    sel.style.left = Math.min(x, dragX) + "px"; sel.style.width = Math.abs(x - dragX) + "px";
+  });
+  window.addEventListener("mouseup", (e) => {
+    if (dragX === null) return;
+    const a = chart.chartArea, x = Math.min(Math.max(xAt(e), a.left), a.right);
+    sel.hidden = true;
+    if (Math.abs(x - dragX) > 8) {
+      fixed = { from: Math.round(chart.scales.x.getValueForPixel(Math.min(x, dragX))),
+                to: Math.round(chart.scales.x.getValueForPixel(Math.max(x, dragX))) };
+      document.querySelectorAll("#range-tabs button").forEach((b) => b.classList.remove("active"));
+      load();
+    }
+    dragX = null;
+  });
+
+  load();
+  setInterval(() => { if (!fixed && !document.hidden) load(); }, 5000);
+})();
+</script>
+{% endblock %}
