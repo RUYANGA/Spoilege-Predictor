@@ -2,7 +2,10 @@
 {% load humanize %}
 {% block title %}Batch {{ batch.code }}{% endblock %}
 {% block heading %}Batch {{ batch.code }} · {{ batch.get_produce_display }}{% endblock %}
-{% block subtitle %}<span data-live id="batch-subtitle">Stored {{ batch.stored_at|date:"d M Y, H:i" }} · {{ batch.device|default:"No box assigned" }} · {{ n_readings|intcomma }} readings</span>{% endblock %}
+{% block subtitle %}<span data-live id="batch-subtitle">Stored {{ batch.stored_at|date:"d M Y, H:i" }} · {{ batch.device|default:"No box assigned" }} · {{ n_readings|intcomma }} readings{% if batch.is_active %} ·
+  {% if online %}<span class="status on"><span class="dot pulse"></span>Receiving data</span>
+  {% elif last_seen %}<span class="status off"><span class="dot off"></span>No data since {{ last_seen }} ({{ last_seen_ago }} ago)</span>
+  {% else %}<span class="status off"><span class="dot off"></span>No data yet</span>{% endif %}{% endif %}</span>{% endblock %}
 {% block back %}{% url 'monitor:batches' as back_url %}{% include "monitor/_back.html" with url=back_url label="Batches" %}{% endblock %}
 {% block actions %}
   {% if batch.is_active %}
@@ -101,8 +104,14 @@
   </div>
   <div class="card sensor">
     <div class="sensor-name">Lid <span>MC-38</span></div>
-    <div class="sensor-value num">{{ result.features.openings_24h }}<small> openings / 24 h</small></div>
-    <span class="pill {% if result.classes.door == 'Closed' %}fresh{% else %}ripe{% endif %}">{{ result.classes.door }}</span>
+    {% if lid %}
+      <div class="sensor-value">{{ lid.label }}<small> for {{ lid.for }}</small></div>
+      <span class="pill {{ lid.tone }}">{% if lid.open %}Open now{% else %}Closed now{% endif %}</span>
+      <div class="sensor-note">{{ result.features.openings_24h }} opening{{ result.features.openings_24h|pluralize }} in the last 24 h{% if result.classes.door == 'Opened often' %} · opened often{% endif %}</div>
+    {% else %}
+      <div class="sensor-value num">{{ result.features.openings_24h }}<small> openings / 24 h</small></div>
+      <span class="pill neutral" title="The board does not report a lid switch">No lid switch</span>
+    {% endif %}
   </div>
 </section>
 
@@ -211,7 +220,7 @@
     hours = b.dataset.h; load(hours);
   });
   load(hours);
-  {% if batch.is_active %}setInterval(() => load(hours), 5000);{% endif %}
+  {% if batch.is_active %}setInterval(() => !document.hidden && load(hours), SP.REFRESH_MS);{% endif %}
 })();
 </script>
 {% endif %}

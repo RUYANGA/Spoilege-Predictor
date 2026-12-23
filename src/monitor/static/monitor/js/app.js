@@ -68,6 +68,10 @@ const SP = (() => {
     });
   });
 
+  /* How often live pages and charts fetch new data. The box sends a reading every second,
+     and a lid change at once, so every number on screen is at most about 1 s old. */
+  const REFRESH_MS = 1000;
+
   /* Icons and empty states for HTML rendered on the server (also after a live update). */
   function decorate(root = document) {
     root.querySelectorAll(".alert-icon").forEach((el) => {
@@ -85,7 +89,7 @@ const SP = (() => {
      follow the sensors without a reload. Paused while the tab is hidden, while a dialog is
      open, or while the user is typing in a form inside a live region. If the set of live
      regions changes (e.g. the first reading arrives), the page reloads once. */
-  function live({ interval = 5000 } = {}) {
+  function live({ interval = REFRESH_MS } = {}) {
     const dot = document.getElementById("live-dot"), text = document.getElementById("live-text");
     const status = (ok) => {
       if (dot) dot.className = ok ? "dot pulse" : "dot off";
@@ -124,7 +128,7 @@ const SP = (() => {
     document.addEventListener("visibilitychange", () => !document.hidden && tick());
   }
 
-  return { PRODUCE_ICON, STATE_COLOR, SERIES_COLORS, ICONS, esc, fmt, pill, daysBar, alertItem, emptyState, decorate, live };
+  return { PRODUCE_ICON, STATE_COLOR, SERIES_COLORS, ICONS, esc, fmt, pill, daysBar, alertItem, emptyState, decorate, live, REFRESH_MS };
 })();
 
 /* ===================== shared UI behaviour ===================== */

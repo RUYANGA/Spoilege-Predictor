@@ -641,3 +641,36 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .inline-form { display: flex; gap: 8px; }
 .inline-form input { width: 110px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; font: inherit; }
 @media (max-width: 1000px) { .scale-now, .scale-steps { grid-template-columns: 1fr 1fr; } }
+
+/* is a batch still receiving readings? */
+.status { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.status.on { color: var(--fresh); }
+.status.off { color: var(--text-3); }
+.status + small { display: block; margin-top: 2px; font-size: 12px; white-space: nowrap; }
+.lid-for { display: block; margin-top: 3px; font-size: 12px; white-space: nowrap; }
+
+/* live system status on the dashboard */
+.flow-step .n { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sys-pill { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 2px 8px; border-radius: 999px;
+  font-size: 10.5px; letter-spacing: .02em; text-transform: none; font-weight: 700; }
+.sys-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-3); }
+.sys-ok .sys-dot { background: var(--fresh); box-shadow: 0 0 0 3px rgba(31, 138, 76, .18); animation: pulse 2s infinite; }
+.sys-warn .sys-dot { background: var(--ripe); }
+.sys-bad .sys-dot { background: var(--spoil); }
+.sys-ok .sys-pill { color: var(--fresh); background: var(--fresh-bg); }
+.sys-warn .sys-pill { color: var(--ripe); background: var(--ripe-bg); }
+.sys-bad .sys-pill { color: var(--spoil); background: var(--spoil-bg); }
+.sys-off .sys-pill { color: var(--text-2); background: #eef1ed; }
+.flow-step.sys-off b, .flow-step.sys-off p { color: var(--text-3); }
+.sys-sensors { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--border); }
+.sys-sensor { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-right: 1px solid var(--border); min-width: 0; }
+.sys-sensor:last-child { border-right: 0; }
+.sys-sensor div { display: flex; flex-direction: column; min-width: 0; }
+.sys-sensor b { font-size: 13px; }
+.sys-sensor span { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sys-sensor small { margin-left: auto; font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.sys-sensor.sys-off span { color: var(--text-3); }
+.sys-sensor.sys-bad span { color: var(--spoil); font-weight: 600; }
+.sys-sensor.sys-warn span { color: var(--ripe); font-weight: 600; }
+@media (max-width: 1100px) { .sys-sensors { grid-template-columns: 1fr 1fr; } .sys-sensor { border-bottom: 1px solid var(--border); } }
+@media (max-width: 600px) { .sys-sensors { grid-template-columns: 1fr; } }

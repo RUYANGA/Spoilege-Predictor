@@ -37,6 +37,7 @@ import sys
 import threading
 import time
 
+from django.db import OperationalError
 from django.core.management.base import BaseCommand, CommandError
 
 from monitor import services
@@ -90,11 +91,12 @@ class Command(BaseCommand):
         self.frames = 0          # sensor frames saved in this session
         self.raw_hist = collections.deque(maxlen=RAW_WINDOW)
         self.frame_mode = False  # True once the board sends sensor frames
+        self.text_blocks = 0     # text blocks seen; the first is never saved (see below)
         self.conn, port = self._open(serial, first=True)
 
         self.stdout.write(self.style.SUCCESS(
             f"Reading ESP32 on {port} at {opts['baud']} baud (Ctrl+C to stop). "
-            "Type t, c, n, p or b + Enter to send a command."
+            "Type t, c, n, p, b or l + Enter to send a command."
         ))
         threading.Thread(target=self._forward_keyboard, daemon=True).start()
 
@@ -135,6 +137,8 @@ class Command(BaseCommand):
                 self._save(payload)
         except (ValueError, TypeError, KeyError) as exc:
             self.stdout.write(self.style.ERROR(f"  Skipped record: {exc}  ({line[:160]})"))
+        except OperationalError as exc:   # database busy for 20 s: drop this frame, keep reading
+            self.stdout.write(self.style.WARNING(f"  Database busy, frame not saved ({exc}). Continuing."))
 
     def _save_frame(self, frame):
         self.frame_mode = True
@@ -155,12 +159,19 @@ class Command(BaseCommand):
         """One text block -> one sensor frame (raw values + unique sensor ids), saved like the
         frames of the newer firmware. Saved at the end of a block (once --interval has passed),
         or after 60 s without a complete block, so garbled "Advice" lines don't hold values back."""
+        if self.frame_mode:      # the board sends data frames: those are the records
+            return
         waited = time.monotonic() - self.window_start
         if not ((block_end and waited >= self.opts["interval"]) or waited >= max(self.opts["interval"], 60)):
             return
         self.window_start = time.monotonic()
         smp = self.samples
         self.samples = {k: [] for k in TEXT_FIELDS}
+        self.text_blocks += 1
+        if self.text_blocks == 1:
+            # A board with the data-frame firmware may print a text block before its first frame
+            # (frames every 2 s, text every 5 s). Saving it would give one extra record at start-up.
+            return
         if not (smp["temp"] and smp["hum"] and (smp["gas_v"] or smp["gas_index"])):
             if any(smp.values()):
                 self.stdout.write(self.style.WARNING("  No record: missing temperature, humidity or gas in this block."))
@@ -187,6 +198,9 @@ class Command(BaseCommand):
             frame["weight_loss_pct"] = med(smp["loss"])
         try:
             reading, _ = services.ingest_reading(frame)
+        except OperationalError as exc:
+            self.stdout.write(self.style.WARNING(f"  Database busy, record not saved ({exc}). Continuing."))
+            return
         except (ValueError, TypeError, KeyError) as exc:
             self.stdout.write(self.style.ERROR(f"  Skipped record: {exc}"))
             return

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -e
-PORT="${PORT:-8000}"
+PORT="${PORT:-8001}"
 cd "$(dirname "$0")/.."
 
 PY=python3

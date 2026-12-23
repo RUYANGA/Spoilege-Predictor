@@ -7,18 +7,36 @@ from django.db.models import Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.timesince import timesince
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
+from . import sensors as sensor_lib
 from . import notifications, services
 from .forms import BatchForm
 from .models import Alert, Batch, Device, Reading
 
 
 # ======================= helpers =======================
+# A batch is "online" while its box keeps sending readings for it (the box sends every few seconds).
+BATCH_ONLINE = timedelta(minutes=3)
+
+
+def _when(ts):
+    """22:17 for today, 19 Dec 22:17 for older readings."""
+    local = timezone.localtime(ts)
+    return local.strftime("%H:%M") if local.date() == timezone.localdate() else local.strftime("%d %b %H:%M")
+
+
+def _lid_json(latest):
+    lid = sensor_lib.lid_now(latest)
+    return {"label": lid["label"], "tone": lid["tone"], "for": lid["for"]} if lid else None
+
+
 def _batch_summary(batch):
     latest = batch.latest_reading()
     result = services.predict(batch, latest) if latest else None
+    online = bool(latest and timezone.now() - latest.ts < BATCH_ONLINE)
     return {
         "id": batch.id,
         "code": batch.code,
@@ -26,7 +44,10 @@ def _batch_summary(batch):
         "produce_key": batch.produce,
         "days_stored": round(batch.days_stored, 1),
         "shelf_life": batch.shelf_life_days,
-        "last_seen": timezone.localtime(latest.ts).strftime("%H:%M") if latest else None,
+        "last_seen": _when(latest.ts) if latest else None,
+        "last_seen_ago": timesince(latest.ts).split(",")[0] if latest else None,
+        "online": online,
+        "lid": _lid_json(latest) if online else None,   # a stale lid state would mislead
         "temp_c": latest.temp_c if latest else None,
         "humidity": latest.humidity if latest else None,
         "gas_index": latest.gas_index if latest else None,
@@ -109,6 +130,10 @@ def batch_detail(request, pk):
     return render(request, "monitor/batch_detail.html", {
         "page": "batches", "batch": batch, "latest": latest, "result": result, "alerts": alerts,
         "weight_fault": weight_fault,
+        "online": bool(latest and timezone.now() - latest.ts < BATCH_ONLINE),
+        "lid": sensor_lib.lid_now(latest),
+        "last_seen": _when(latest.ts) if latest else None,
+        "last_seen_ago": timesince(latest.ts).split(",")[0] if latest else None,
         "n_readings": batch.readings.count(),
     })
 
@@ -236,6 +261,7 @@ def api_status(request):
         "open_alerts": Alert.objects.filter(resolved=False).count(),
         "critical_alerts": Alert.objects.filter(resolved=False, level=Alert.Level.CRITICAL).count(),
         "devices_online": sum(1 for d in devices if d.is_online),
+        "batches_online": sum(1 for b in batches if b["online"]),
         "devices_total": len(devices),
         "readings_today": Reading.objects.filter(ts__gte=timezone.now() - timedelta(hours=24)).count(),
     }
@@ -243,7 +269,100 @@ def api_status(request):
     return JsonResponse({
         "server_time": timezone.localtime().strftime("%H:%M:%S"),
         "kpis": kpis, "batches": batches, "alerts": alerts,
+        "system": _system_status(batches, kpis),
     })
+
+
+# ---------------- live system check (dashboard "System status") ----------------
+LIVE_S, DELAYED_S = 10, 180          # newer than 10 s = live, up to 3 min = delayed, older = offline
+SENSOR_ORDER = ["dht22-t", "dht22-h", "mq135", "hx711", "mc38"]
+SENSOR_LABEL = {"dht22-t": "Temperature", "dht22-h": "Humidity", "mq135": "Gas", "hx711": "Weight", "mc38": "Lid"}
+
+
+def _age_state(age):
+    if age is None:
+        return "off"
+    return "ok" if age <= LIVE_S else "warn" if age <= DELAYED_S else "off"
+
+
+def _ago(age):
+    if age is None:
+        return "never"
+    if age < 60:
+        return f"{age:.0f} s ago"
+    if age < 3600:
+        return f"{age // 60:.0f} min ago"
+    return f"{age // 3600:.0f} h ago"
+
+
+def _sensor_rows(now):
+    from .models import Sensor
+    rows = []
+    for sensor in Sensor.objects.select_related("device"):
+        ch = sensor_lib.channel_of(sensor.sensor_id)
+        m = sensor.measurements.select_related("reading").order_by("-id").first()
+        age = (now - m.reading.ts).total_seconds() if m else None
+        state, value = _age_state(age), "—"
+        detail = (m.detail or {}) if m else {}
+        if m:
+            if detail.get("fault"):
+                state, value = ("bad" if state != "off" else "off"), "Sensor fault"
+            elif ch == "mc38":
+                value = "Open" if m.raw else "Closed"
+            elif m.calibrated is None:
+                state = "warn" if state != "off" else "off"
+                value = "Not calibrated" if ch == "hx711" else "No value"
+            elif ch == "dht22-t":
+                value = f"{m.calibrated:.1f} °C"
+            elif ch == "dht22-h":
+                value = f"{m.calibrated:.1f} %"
+            elif ch == "mq135":
+                value = f"index {m.calibrated:.2f}"
+            elif ch == "hx711":
+                value = f"{m.calibrated:,.0f} g"
+        rows.append({"id": sensor.sensor_id, "label": SENSOR_LABEL.get(ch, ch), "model": sensor.model,
+                     "state": state, "value": value, "ago": _ago(age),
+                     "order": SENSOR_ORDER.index(ch) if ch in SENSOR_ORDER else 99})
+    rows.sort(key=lambda r: r["order"])
+    return rows
+
+
+def _system_status(batches, kpis):
+    now = timezone.now()
+    last = Reading.objects.select_related("device").order_by("-ts").first()
+    age = (now - last.ts).total_seconds() if last else None
+    box_state = _age_state(age)
+    per_min = Reading.objects.filter(ts__gte=now - timedelta(seconds=60)).count()
+    total = Reading.objects.count()
+    sensors = _sensor_rows(now)
+    live_sensors = sum(1 for r in sensors if r["state"] == "ok")
+    predicted = [b for b in batches if b["online"] and b["days_left"] is not None]
+    soonest = min(predicted, key=lambda b: b["days_left"]) if predicted else None
+    crit = kpis["critical_alerts"]
+    steps = [
+        {"key": "sense", "title": "Sense",
+         "state": "ok" if sensors and live_sensors == len(sensors) else "off" if not live_sensors else "warn",
+         "headline": f"{live_sensors} of {len(sensors)} sensors live" if sensors else "No sensors yet",
+         "text": "Each sensor id, its latest value and how old it is."},
+        {"key": "box", "title": "Box (ESP32)", "state": box_state,
+         "headline": {"ok": "Online", "warn": "Delayed", "off": "Offline"}[box_state],
+         "text": (f"{last.device.device_id} · last frame {_ago(age)}" if last else "No frame received yet.")},
+        {"key": "send", "title": "Send (USB)", "state": "ok" if per_min and box_state == "ok" else box_state,
+         "headline": f"{per_min} records / min",
+         "text": f"{total:,} saved · {min(total, 10000) / 100:.0f} % of the 10,000 target"},
+        {"key": "predict", "title": "Predict",
+         "state": "ok" if predicted else ("warn" if batches else "off"),
+         "headline": (f"{len(predicted)} batch{'es' if len(predicted) != 1 else ''} forecast" if predicted
+                      else "Waiting for live data"),
+         "text": (f"Batch {soonest['code']}: {soonest['days_left']} days left · {soonest['state_label']}" if soonest
+                  else "Forecasts need a batch that is receiving readings.")},
+        {"key": "act", "title": "Act",
+         "state": "bad" if crit else "warn" if kpis["open_alerts"] else "ok",
+         "headline": (f"{kpis['open_alerts']} open alert{'s' if kpis['open_alerts'] != 1 else ''}"
+                      if kpis["open_alerts"] else "No open alerts"),
+         "text": (f"{crit} critical · " if crit else "") + "sell-first list ranked live"},
+    ]
+    return {"steps": steps, "sensors": sensors, "checked": timezone.localtime(now).strftime("%H:%M:%S")}
 
 
 def _downsample(qs, max_points=360):

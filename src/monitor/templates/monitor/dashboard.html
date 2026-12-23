@@ -38,16 +38,16 @@
 
 <section class="card">
   <div class="card-head">
-    <div><h2>Sell-first list</h2><div class="hint">Batches ranked by predicted days left · refreshes every 5 s</div></div>
+    <div><h2>Sell-first list</h2><div class="hint">Batches ranked by predicted days left · refreshes every second</div></div>
     <a class="btn btn-sm" href="{% url 'monitor:batches' %}">All batches</a>
   </div>
   <div class="table-wrap">
     <table class="table">
       <thead><tr>
         <th>#</th><th>Batch</th><th>Days left</th><th>State</th><th>Action</th>
-        <th>Gas index</th><th>Weight lost</th><th>Temp</th><th>Updated</th>
+        <th>Gas index</th><th>Weight lost</th><th>Temp</th><th>Lid</th><th>Data</th>
       </tr></thead>
-      <tbody id="sell-rows"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
+      <tbody id="sell-rows"><tr><td colspan="10" class="empty">Loading…</td></tr></tbody>
     </table>
   </div>
 </section>
@@ -66,15 +66,15 @@
   </div>
 </section>
 
-<section class="card">
-  <div class="card-head"><h2>How the system works</h2><span class="hint">One loop, every minute, 24 hours a day</span></div>
-  <div class="flow">
-    <div class="flow-step"><div class="n">01 · Sense</div><b>4 sensors</b><p>Air, gas, weight and lid openings inside the box.</p></div>
-    <div class="flow-step"><div class="n">02 · Classify</div><b>On the ESP32</b><p>Raw values become units and classes at the box.</p></div>
-    <div class="flow-step"><div class="n">03 · Send</div><b id="flow-send">1 record / min</b><p>Over WiFi to this server, buffered when offline.</p></div>
-    <div class="flow-step"><div class="n">04 · Predict</div><b>Days left</b><p>The model forecasts each batch from its time series.</p></div>
-    <div class="flow-step"><div class="n">05 · Act</div><b>Sell-first + alerts</b><p>The dashboard ranks batches and raises alerts.</p></div>
+<section class="card" id="system">
+  <div class="card-head">
+    <div><h2>System status</h2><div class="hint">Every part of the chain, checked live · green = working now, amber = delayed or needs attention, grey = offline</div></div>
+    <span class="hint" id="sys-checked"></span>
   </div>
+  <div class="flow" id="sys-steps">
+    <div class="flow-step"><div class="n">Checking…</div></div>
+  </div>
+  <div class="sys-sensors" id="sys-sensors"></div>
 </section>
 {% endblock %}
 
@@ -87,7 +87,7 @@
 
   function renderKpis(k) {
     $("k-active").textContent = k.active;
-    $("k-active-foot").textContent = `${k.devices_online}/${k.devices_total} box${k.devices_total === 1 ? "" : "es"} online`;
+    $("k-active-foot").textContent = `${k.batches_online} receiving data · ${k.devices_online}/${k.devices_total} box${k.devices_total === 1 ? "" : "es"} online`;
     $("k-today").textContent = k.sell_today;
     $("k-first").textContent = k.sell_first;
     $("k-temp").innerHTML = k.avg_temp === null ? "—" : `${k.avg_temp}<small>°C</small>`;
@@ -104,7 +104,7 @@
   function renderRows(batches) {
     const body = $("sell-rows");
     if (!batches.length) {
-      body.innerHTML = `<tr><td colspan="9">${SP.emptyState("No batches in storage. Add one, or run the simulator.")}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="10">${SP.emptyState("No batches in storage. Add one, or run the simulator.")}</td></tr>`;
       return;
     }
     body.innerHTML = batches.map((b, i) => `
@@ -118,8 +118,32 @@
         <td class="num">${SP.fmt(b.gas_index, 2)}</td>
         <td class="num">${SP.fmt(b.weight_loss_pct, 1, "%")}</td>
         <td class="num">${SP.fmt(b.temp_c, 1, " °C")}</td>
-        <td class="muted">${SP.esc(b.last_seen || "—")}</td>
+        <td>${b.lid ? `<span class="pill ${b.lid.tone}">${SP.esc(b.lid.label)}</span><small class="muted lid-for">${SP.esc(b.lid.for)}</small>` : `<span class="muted">—</span>`}</td>
+        <td>${b.online
+          ? `<span class="status on" title="Readings arriving · last ${SP.esc(b.last_seen)}"><span class="dot pulse"></span>Live</span><small class="muted">${SP.esc(b.last_seen)}</small>`
+          : b.last_seen
+            ? `<span class="status off" title="Last reading ${SP.esc(b.last_seen)}"><span class="dot off"></span>Offline</span><small class="muted">${SP.esc(b.last_seen_ago)} ago</small>`
+            : `<span class="status off"><span class="dot off"></span>No data yet</span>`}</td>
       </tr>`).join("");
+  }
+
+  const STATE_WORD = { ok: "Live", warn: "Attention", bad: "Fault", off: "Offline" };
+  function renderSystem(sys) {
+    if (!sys) return;
+    $("sys-checked").textContent = `Checked ${sys.checked}`;
+    $("sys-steps").innerHTML = sys.steps.map((st, i) => `
+      <div class="flow-step sys-${st.state}">
+        <div class="n">${String(i + 1).padStart(2, "0")} · ${SP.esc(st.title)}
+          <span class="sys-pill"><span class="sys-dot"></span>${STATE_WORD[st.state] || ""}</span></div>
+        <b>${SP.esc(st.headline)}</b>
+        <p>${SP.esc(st.text)}</p>
+      </div>`).join("");
+    $("sys-sensors").innerHTML = sys.sensors.map((r) => `
+      <div class="sys-sensor sys-${r.state}" title="${SP.esc(r.id)} · ${SP.esc(r.model)}">
+        <span class="sys-dot"></span>
+        <div><b>${SP.esc(r.label)}</b><span>${SP.esc(r.value)}</span></div>
+        <small>${SP.esc(r.ago)}</small>
+      </div>`).join("");
   }
 
   function renderAlerts(alerts) {
@@ -130,7 +154,7 @@
     try {
       const res = await fetch("{% url 'monitor:api_status' %}", { cache: "no-store" });
       const data = await res.json();
-      renderKpis(data.kpis); renderRows(data.batches); renderAlerts(data.alerts);
+      renderKpis(data.kpis); renderRows(data.batches); renderAlerts(data.alerts); renderSystem(data.system);
       $("live-dot").className = "dot pulse";
       $("live-text").textContent = `Live · updated ${data.server_time}`;
     } catch (e) {
@@ -164,8 +188,8 @@
   }
 
   loadStatus(); loadChart();
-  setInterval(loadStatus, 5000);
-  setInterval(loadChart, 15000);
+  setInterval(() => !document.hidden && loadStatus(), SP.REFRESH_MS);
+  setInterval(() => !document.hidden && loadChart(), SP.REFRESH_MS);
 })();
 </script>
 {% endblock %}
