@@ -8,6 +8,11 @@ User = get_user_model()
 class LoginForm(AuthenticationForm):
     username = forms.CharField(widget=forms.TextInput(attrs={"autofocus": True, "autocomplete": "username"}))
     password = forms.CharField(widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    # Same text for a wrong username and a wrong password, so it never reveals which accounts exist.
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": "Incorrect username or password. Please try again.",
+    }
 
 
 class RegisterForm(UserCreationForm):
