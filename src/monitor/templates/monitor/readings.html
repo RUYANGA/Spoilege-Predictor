@@ -1,0 +1,76 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}Readings{% endblock %}
+{% block heading %}Readings{% endblock %}
+{% block subtitle %}Every record the sensors have saved, newest first{% endblock %}
+{% block actions %}
+  <a class="btn" href="{{ request.get_full_path }}">Refresh</a>
+  <a class="btn" href="{% url 'monitor:sensor_export' %}">Export all (CSV)</a>
+{% endblock %}
+
+{% block content %}
+<section class="card" data-bulk>
+  <div class="toolbar">
+    <form method="get" class="filters">
+      {% for field in form %}
+      <div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+        {% for e in field.errors %}<div class="error">{{ e }}</div>{% endfor %}</div>
+      {% endfor %}
+      <button class="btn">Filter</button>
+      {% if filtered %}<a class="btn btn-ghost" href="{% url 'monitor:readings' %}">Clear</a>{% endif %}
+    </form>
+  </div>
+
+  {% if user.is_staff %}
+  <form method="post" action="{% url 'monitor:reading_bulk' %}" id="bulk-form">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="bulk-bar" hidden>
+      <b><span data-count>0</span> selected</b>
+      <select name="target" aria-label="Move to batch">
+        <option value="">Move to batch…</option>
+        {% for b in batches %}<option value="{{ b.pk }}">{{ b.code }} · {{ b.get_produce_display }} · {{ b.stored_at|date:"d M" }} ({{ b.get_status_display }})</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm" name="action" value="move" data-confirm="The selected readings will belong to the other batch. Their gas index and weight loss stay as they were recorded." data-confirm-title="Move readings?" data-confirm-ok="Move">Move</button>
+      <span class="spacer"></span>
+      <button class="btn btn-sm btn-danger" name="action" value="delete" data-danger data-confirm="The selected readings and their raw sensor values will be permanently deleted. This cannot be undone." data-confirm-title="Delete readings?" data-confirm-ok="Delete">Delete</button>
+    </div>
+  </form>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr>
+        {% if user.is_staff %}<th class="check"><input type="checkbox" data-select-all aria-label="Select all on this page"></th>{% endif %}
+        <th>Time</th><th>Batch</th><th>Box</th><th>Temp.</th><th>Humidity</th><th>Gas index</th><th>Weight</th><th>Lid</th>
+      </tr></thead>
+      <tbody>
+      {% for r in readings %}
+        <tr>
+          {% if user.is_staff %}<td class="check"><input type="checkbox" name="ids" value="{{ r.pk }}" form="bulk-form" data-select-row aria-label="Select reading {{ r.pk }}"></td>{% endif %}
+          <td class="num">{{ r.ts|date:"d M Y, H:i:s" }}</td>
+          <td><a href="{% url 'monitor:batch_detail' r.batch_id %}">{{ r.batch.code }}</a></td>
+          <td class="muted">{{ r.device|default:"—" }}</td>
+          <td class="num">{{ r.temp_c|floatformat:1 }} °C</td>
+          <td class="num">{{ r.humidity|floatformat:1 }} %</td>
+          <td class="num">{{ r.gas_index|floatformat:2 }}</td>
+          <td class="num">{% if r.weight_g is not None %}{{ r.weight_g|floatformat:1 }} g{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% if r.door_open is None %}<span class="muted">—</span>{% elif r.door_open %}<span class="pill ripe">Open</span>{% else %}<span class="pill fresh">Closed</span>{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="9"><div class="empty">{% if filtered %}No readings match this filter.{% else %}No readings yet. Start the USB reader.{% endif %}</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if readings.paginator.count %}
+  <div class="pager">
+    <span>Showing {{ readings.start_index|intcomma }}–{{ readings.end_index|intcomma }} of {{ readings.paginator.count|intcomma }}</span>
+    <div class="btns">
+      {% if readings.has_previous %}<a class="btn btn-sm" href="?{% if qs %}{{ qs }}&amp;{% endif %}page={{ readings.previous_page_number }}">← Newer</a>{% endif %}
+      <span class="btn btn-sm btn-ghost">Page {{ readings.number }} of {{ readings.paginator.num_pages }}</span>
+      {% if readings.has_next %}<a class="btn btn-sm" href="?{% if qs %}{{ qs }}&amp;{% endif %}page={{ readings.next_page_number }}">Older →</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}Edit batch {{ batch.code }}{% endblock %}
+{% block back %}{% url 'monitor:batch_detail' batch.pk as back_url %}{% include "monitor/_back.html" with url=back_url label="" %}{% endblock %}
+{% block heading %}Edit batch {{ batch.code }}{% endblock %}
+{% block subtitle %}{{ batch.get_produce_display }} · {{ batch.get_status_display }} · {{ n_readings|intcomma }} readings{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" class="card" novalidate>{% csrf_token %}
+    <div class="card-head"><h2>Batch details</h2></div>
+    <div class="card-body form">
+      {% if form.errors %}<div class="message error" role="alert">Please fix the highlighted fields below.</div>{% endif %}
+      {% for field in form %}{% include "accounts/_field.html" with show_help=True %}{% endfor %}
+    </div>
+    <div class="form-footer">
+      <a class="btn" href="{% url 'monitor:batch_detail' batch.pk %}">Cancel</a>
+      <button class="btn btn-primary">Save changes</button>
+    </div>
+  </form>
+
+  <aside class="form">
+    <section class="card">
+      <div class="card-head"><h2>Saved with this batch</h2></div>
+      <div class="card-body">
+        <div class="kv"><span>Readings</span><a href="{% url 'monitor:readings' %}?batch={{ batch.pk }}"><b>{{ n_readings|intcomma }}</b></a></div>
+        <div class="kv"><span>Alerts</span><b>{{ n_alerts|intcomma }}</b></div>
+        <div class="kv"><span>Receiving data</span><b>{% if receiving %}Yes{% else %}No{% endif %}</b></div>
+      </div>
+    </section>
+    {% if user.is_staff %}
+    <section class="card danger-zone">
+      <div class="card-head"><h2>Delete batch</h2></div>
+      <div class="card-body form" style="gap:12px">
+        {% if receiving %}
+        <p class="muted" style="margin:0">This batch is receiving data, so it can't be deleted now. Stop the USB reader, or mark the batch sold or spoiled, and wait 3 minutes.</p>
+        {% else %}
+        <p class="muted" style="margin:0">Also deletes its {{ n_readings|intcomma }} readings and {{ n_alerts|intcomma }} alerts. This cannot be undone. To keep the data for training, mark it sold or spoiled instead.</p>
+        <form method="post" action="{% url 'monitor:batch_delete' batch.pk %}">{% csrf_token %}
+          <button class="btn btn-solid-danger" data-danger style="width:100%" data-confirm="Batch {{ batch.code }}, its {{ n_readings|intcomma }} readings and its {{ n_alerts|intcomma }} alerts will be permanently deleted." data-confirm-title="Delete batch {{ batch.code }}?" data-confirm-ok="Delete batch">Delete batch</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

@@ -3,14 +3,15 @@
 {% block title %}Device & API{% endblock %}
 {% block heading %}Device &amp; API{% endblock %}
 {% block subtitle %}Connect the ESP32 storage box to this server{% endblock %}
-{% block actions %}{% include "monitor/_live.html" %}{% endblock %}
+{% block actions %}{% include "monitor/_live.html" %}
+  {% if user.is_staff %}<a class="btn btn-primary" href="{% url 'monitor:device_create' %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add box</a>{% endif %}{% endblock %}
 
 {% block content %}
 <section class="card" data-live id="device-boxes">
   <div class="card-head"><h2>Storage boxes</h2><span class="hint">{{ total_readings|intcomma }} readings stored</span></div>
   <div class="table-wrap">
     <table class="table">
-      <thead><tr><th>Box</th><th>Status</th><th>Location</th><th>Last seen</th><th>IP address</th><th>Records received</th></tr></thead>
+      <thead><tr><th>Box</th><th>Status</th><th>Location</th><th>Last seen</th><th>IP address</th><th>Records received</th>{% if user.is_staff %}<th></th>{% endif %}</tr></thead>
       <tbody>
       {% for d in devices %}
         <tr>
@@ -20,9 +21,10 @@
           <td>{% if d.last_seen %}{{ d.last_seen|naturaltime }}{% else %}Never{% endif %}</td>
           <td class="num">{{ d.last_ip|default:"—" }}</td>
           <td class="num">{{ d.records_received|intcomma }}</td>
+          {% if user.is_staff %}<td style="text-align:right"><a class="btn btn-sm" href="{% url 'monitor:device_edit' d.pk %}" aria-label="Edit {{ d.device_id }}">Edit</a></td>{% endif %}
         </tr>
       {% empty %}
-        <tr><td colspan="6"><div class="empty">No box has connected yet. Flash the firmware or run the simulator.</div></td></tr>
+        <tr><td colspan="7"><div class="empty">No box has connected yet. Flash the firmware or run the simulator.</div></td></tr>
       {% endfor %}
       </tbody>
     </table>

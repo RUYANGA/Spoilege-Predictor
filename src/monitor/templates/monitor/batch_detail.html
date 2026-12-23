@@ -8,6 +8,8 @@
   {% else %}<span class="status off"><span class="dot off"></span>No data yet</span>{% endif %}{% endif %}</span>{% endblock %}
 {% block back %}{% url 'monitor:batches' as back_url %}{% include "monitor/_back.html" with url=back_url label="Batches" %}{% endblock %}
 {% block actions %}
+  <a class="btn" href="{% url 'monitor:readings' %}?batch={{ batch.pk }}">Readings</a>
+  <a class="btn" href="{% url 'monitor:batch_edit' batch.pk %}">Edit</a>
   {% if batch.is_active %}
     {% include "monitor/_live.html" %}
     <form method="post" action="{% url 'monitor:batch_action' batch.pk %}" style="display:inline">{% csrf_token %}

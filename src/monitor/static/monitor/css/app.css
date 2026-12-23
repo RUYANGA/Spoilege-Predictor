@@ -676,3 +676,10 @@ details.menu > summary::-webkit-details-marker { display: none; }
 .sys-sensor.sys-warn span { color: var(--ripe); font-weight: 600; }
 @media (max-width: 1100px) { .sys-sensors { grid-template-columns: 1fr 1fr; } .sys-sensor { border-bottom: 1px solid var(--border); } }
 @media (max-width: 600px) { .sys-sensors { grid-template-columns: 1fr; } }
+
+/* ---------- readings page ---------- */
+.filters { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.filters .field { min-width: 180px; }
+.filters .btn { padding: 10px 14px; }
+.bulk-bar select { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); }
+.bulk-bar .spacer { flex: 1; }

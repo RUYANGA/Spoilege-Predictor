@@ -60,10 +60,11 @@ Everyone can edit their details and password under **My profile**. The ESP32 end
 | Page | What it shows |
 |---|---|
 | **Dashboard** | KPIs, sell-first list ranked by days left, gas-index trend for every batch, latest alerts. Refreshes every 5 s. |
-| **Batches** | All batches (in storage / sold / spoiled), plus a form to register a new batch. |
+| **Batches** | All batches (in storage / sold / spoiled), plus a form to register a new batch. Each batch can be edited; admins can delete one that is not receiving data. |
+| **Readings** | Every saved record, filtered by batch and time. Admins can move readings to another batch or delete them. Measured values cannot be edited. |
 | **Batch detail** | Predicted days left versus the baseline, class of each sensor, temperature/humidity chart, gas index and weight-loss charts with thresholds, rules C1–C5 that apply, alerts. Buttons: *Mark sold*, *Mark spoiled*. |
-| **Alerts** | Spoilage, "1 day left", lid open, opened often. You can resolve them one by one or all at once. |
-| **Device & API** | Box status (online/offline, IP, records), the lines to paste into the firmware, and the API reference. |
+| **Alerts** | Spoilage, "1 day left", lid open, opened often. You can resolve them one by one or all at once, and reopen them. Admins can delete them. |
+| **Device & API** | Box status (online/offline, IP, records), the lines to paste into the firmware, and the API reference. Admins can add and edit boxes, and delete a box that has no readings. |
 
 ## 3. Connect the real ESP32
 

@@ -17,7 +17,7 @@
     </div>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Batch</th><th>Status</th><th>Days left</th><th>Stored</th><th>Readings</th><th>Data</th></tr></thead>
+        <thead><tr><th>Batch</th><th>Status</th><th>Days left</th><th>Stored</th><th>Readings</th><th>Data</th><th></th></tr></thead>
         <tbody>
         {% for row in rows %}{% with b=row.batch s=row.summary %}
           <tr class="clickable" onclick="location.href='{% url 'monitor:batch_detail' b.pk %}'">
@@ -35,9 +35,10 @@
               {% elif s and s.last_seen %}<span class="status off"><span class="dot off"></span>Offline</span><small class="muted">last {{ s.last_seen }} · {{ s.last_seen_ago }} ago</small>
               {% elif s %}<span class="status off"><span class="dot off"></span>No data yet</span>
               {% else %}<span class="muted">{{ b.device|default:"—" }}</span>{% endif %}</td>
+            <td style="text-align:right"><a class="btn btn-sm" href="{% url 'monitor:batch_edit' b.pk %}" onclick="event.stopPropagation()" aria-label="Edit batch {{ b.code }}">Edit</a></td>
           </tr>
         {% endwith %}{% empty %}
-          <tr><td colspan="6"><div class="empty">No batches here yet.</div></td></tr>
+          <tr><td colspan="7"><div class="empty">No batches here yet.</div></td></tr>
         {% endfor %}
         </tbody>
       </table>
