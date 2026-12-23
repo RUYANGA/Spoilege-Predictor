@@ -31,7 +31,7 @@
 <section class="card scale-card" data-live id="scale">
   <div class="card-head">
     <div><h2>Scale (HX711 load cell)</h2><div class="hint">Calibrate here once; the weight then shows in grams everywhere</div></div>
-    {% if scale and scale.grams is not None %}<span class="pill fresh">Calibrated</span>{% elif scale %}<span class="pill ripe">Not calibrated</span>{% endif %}
+    {% if scale and scale.scale and scale.step == 2 %}<span class="pill ripe">Step 2 needed</span>{% elif scale and scale.grams is not None %}<span class="pill fresh">Calibrated</span>{% elif scale %}<span class="pill ripe">Not calibrated</span>{% endif %}
   </div>
   <div class="card-body">
   {% if not scale %}
@@ -44,9 +44,12 @@
         {% if scale.spread is None %}<b>—</b>
         {% elif scale.noisy %}<b class="bad">Unstable ±{{ scale.spread|floatformat:0|intcomma }}</b>
         {% else %}<b class="good">Steady ±{{ scale.spread|floatformat:0|intcomma }}</b>{% endif %}</div>
-      <div><span>Batch starting weight</span><b class="num">{% if scale.batch and scale.batch.initial_weight_g %}{{ scale.batch.initial_weight_g|floatformat:1 }} g · Batch {{ scale.batch.code }}{% else %}not set{% endif %}</b></div>
+      <div><span>Batch starting weight</span><b class="num">{% if scale.batch and scale.batch.start_weight_g %}{{ scale.batch.start_weight_g|floatformat:1 }} g · Batch {{ scale.batch.code }}{% else %}not set{% endif %}</b></div>
     </div>
-    {% if scale.fault %}
+    {% if scale.fault and not scale.signal_fault %}
+      <div class="scale-warn"><b>The scale needs calibrating again:</b> {{ scale.fault }}. The saved calibration no longer matches the load cell.
+        Do the three steps below in order. If the raw signal jumps while nothing moves, check the load-cell wires first.</div>
+    {% elif scale.fault %}
       <div class="scale-warn"><b>Weight sensor fault:</b> {{ scale.fault }}. These readings are kept as raw counts only and are not shown as grams.
         Check the four load-cell wires (red E+, black E−, white A−, green A+), the HX711 VCC/GND/DT/SCK wires, and that the load cell is screwed down and not touching anything.
         When the raw value is steady again, re-do <b>Set zero</b>, <b>Set span</b> and <b>Set starting weight</b>.</div>

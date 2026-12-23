@@ -14,7 +14,7 @@ from django.views.decorators.http import require_GET, require_POST
 from . import sensors as sensor_lib
 from . import notifications, services
 from .forms import BatchForm
-from .models import Alert, Batch, Device, Reading
+from .models import MIN_START_G, Alert, Batch, Device, Reading
 
 
 # ======================= helpers =======================
@@ -53,7 +53,8 @@ def _batch_summary(batch):
         "gas_index": latest.gas_index if latest else None,
         "weight_g": latest.weight_g if latest else None,
         # without a calibrated weight there is no weight loss to show (the stored 0 is a placeholder)
-        "weight_loss_pct": latest.weight_loss_pct if latest and latest.weight_g is not None and batch.initial_weight_g else None,
+        "weight_loss_pct": latest.weight_loss_pct if latest and latest.weight_g is not None and batch.start_weight_g else None,
+        "weight_loss_g": latest.weight_loss_g if latest else None,
         "door_class": latest.door_class if latest else None,
         "days_left": result["days_left"] if result else None,
         "baseline": result["baseline"] if result else None,
@@ -123,13 +124,16 @@ def batch_detail(request, pk):
     latest = batch.latest_reading()
     result = services.predict(batch, latest) if latest else None
     alerts = batch.alerts.all()[:8]
-    weight_fault = None
+    weight_fault, needs_calibration = None, False
     if latest is not None and latest.weight_g is None:
-        m = latest.measurements.filter(sensor__sensor_id__endswith="/hx711").only("detail").first()
+        m = latest.measurements.filter(sensor__sensor_id__endswith="/hx711").only("raw", "detail").first()
         weight_fault = (m.detail or {}).get("fault") if m else None
+        needs_calibration = bool(weight_fault) and sensor_lib.weight_fault(m.raw, None) is None
     return render(request, "monitor/batch_detail.html", {
         "page": "batches", "batch": batch, "latest": latest, "result": result, "alerts": alerts,
-        "weight_fault": weight_fault,
+        "weight_fault": weight_fault, "needs_calibration": needs_calibration,
+        "loss_rate_g": result["features"]["loss_rate"] / 100 * batch.start_weight_g
+        if result and batch.start_weight_g else None,
         "online": bool(latest and timezone.now() - latest.ts < BATCH_ONLINE),
         "lid": sensor_lib.lid_now(latest),
         "last_seen": _when(latest.ts) if latest else None,
@@ -305,7 +309,9 @@ def _sensor_rows(now):
         state, value = _age_state(age), "—"
         detail = (m.detail or {}) if m else {}
         if m:
-            if detail.get("fault"):
+            if ch == "hx711" and detail.get("fault") and sensor_lib.weight_fault(m.raw, None) is None:
+                state, value = ("warn" if state != "off" else "off"), "Calibrate again"   # signal fine, grams impossible
+            elif detail.get("fault"):
                 state, value = ("bad" if state != "off" else "off"), "Sensor fault"
             elif ch == "mc38":
                 value = "Open" if m.raw else "Closed"
@@ -382,13 +388,17 @@ def api_batch_series(request, pk):
         if last:
             qs = qs.filter(ts__gte=last.ts - timedelta(hours=int(hours)))
     rows = _downsample(qs)
+    w0 = batch.start_weight_g
     return JsonResponse({
         "batch": batch.code,
         "labels": [timezone.localtime(r["ts"]).strftime("%d %b %H:%M") for r in rows],
         "temp_c": [round(r["temp_c"], 1) for r in rows],
         "humidity": [round(r["humidity"], 1) for r in rows],
         "gas_index": [round(r["gas_index"], 2) for r in rows],
-        "weight_loss_pct": [round(r["weight_loss_pct"], 2) if r["weight_g"] is not None and batch.initial_weight_g else None
+        "weight_loss_g": [round(w0 - r["weight_g"], 1) if w0 and (r["weight_g"] or 0) >= MIN_START_G else None for r in rows],
+        # the 2 % and 5 % limits, in grams for this batch
+        "loss_limits_g": [round(w0 * p / 100, 1) for p in (services.LOSS_MEDIUM, services.LOSS_HIGH)] if w0 else [None, None],
+        "weight_loss_pct": [round(r["weight_loss_pct"], 2) if r["weight_g"] is not None and batch.start_weight_g else None
                             for r in rows],
         "weight_g": [round(r["weight_g"], 1) if r["weight_g"] is not None else None for r in rows],
     })

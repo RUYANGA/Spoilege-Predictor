@@ -4,7 +4,7 @@ from django import forms
 from django.utils import timezone
 
 from . import sensors as sensor_lib
-from .models import Batch, Device
+from .models import MIN_START_G, Batch, Device
 
 
 class BatchForm(forms.ModelForm):
@@ -126,8 +126,8 @@ class BatchEditForm(forms.ModelForm):
 
     def clean_initial_weight_g(self):
         value = self.cleaned_data["initial_weight_g"]
-        if "initial_weight_g" in self.changed_data and value is not None and value <= 0:
-            raise forms.ValidationError("Enter a weight above 0 g, or leave it empty.")
+        if "initial_weight_g" in self.changed_data and value is not None and value < MIN_START_G:
+            raise forms.ValidationError(f"Enter at least {MIN_START_G} g, or leave it empty.")
         return value
 
     def clean(self):

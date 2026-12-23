@@ -149,6 +149,8 @@ class Command(BaseCommand):
         if self.frames == 1 or self.frames % 15 == 0 or self.opts["verbose"]:
             total = Reading.objects.count()
             w = f"{reading.weight_g:.0f} g" if reading.weight_g is not None else "no weight"
+            if reading.weight_loss_g is not None:
+                w += f" (lost {reading.weight_loss_g:.1f} g)"
             self.stdout.write(self.style.SUCCESS(
                 f"  Frame {frame.get('seq', '?')} saved · batch {reading.batch.code} · "
                 f"{reading.temp_c:.1f} °C · {reading.humidity:.1f} % · gas {reading.gas_index:.2f} · {w}"
@@ -206,7 +208,9 @@ class Command(BaseCommand):
             return
         raw = sensors.get(f"{dev}/hx711")
         if reading.weight_g is not None:
-            w = f"{reading.weight_g:.1f} g (loss {reading.weight_loss_pct:.2f} %)"
+            w = f"{reading.weight_g:.1f} g"
+            if reading.weight_loss_g is not None:
+                w += f" (lost {reading.weight_loss_g:.1f} g)"
         elif raw is not None:
             w = f"raw {raw:.0f} (calibrate the scale on the Sensors page)"
         else:

@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET
 
 from . import sensors as sensor_lib
 from .forms import CalibrationForm
-from .models import Batch, Calibration, Measurement, Reading, Sensor
+from .models import MIN_START_G, Batch, Calibration, Measurement, Reading, Sensor
 
 TARGET_RECORDS = 10_000
 MAX_POINTS = 1500   # points per series sent to the graph; longer ranges are averaged into buckets
@@ -81,7 +81,7 @@ def _scale_action(request, action):
         return redirect(f"{request.path}#scale")
     user = request.user.username
     try:
-        fault = _latest_fault(sensor)
+        fault = _signal_fault(sensor)
         if fault:
             raise ValueError(f"The weight sensor is not giving a real signal ({fault}). "
                              "Fix the wiring first, wait for a few steady readings, then try again.")
@@ -103,8 +103,14 @@ def _scale_action(request, action):
             reading = Reading.objects.filter(device=sensor.device).select_related("batch").order_by("-ts").first()
             if grams is None or reading is None:
                 raise ValueError("No weight in grams yet. Calibrate zero and span first.")
+            if _span_missing(sensor):
+                raise ValueError("Step 2 is missing: put the known weight on the empty tray, wait 20 s and press "
+                                 "Set span. Then put the produce on and press Set starting weight.")
             if sensor_lib.weight_fault(1, grams):
                 raise ValueError(f"{grams:,.0f} g cannot be right for this scale. Re-do Set zero and Set span first.")
+            if grams < MIN_START_G:
+                raise ValueError(f"The scale shows {grams:,.0f} g, so there is no produce on it. Put the produce on "
+                                 "the tray and wait 20 s. If it is already on, do Set zero and Set span again.")
             batch = reading.batch
             batch.initial_weight_g = round(grams, 1)
             batch.save(update_fields=["initial_weight_g"])
@@ -119,13 +125,28 @@ def _current_grams(sensor):
     raw, _, _ = sensor_lib.raw_window(sensor)
     if raw is None or not sensor.raw_scale:
         return None
-    return sensor.correct((raw - (sensor.raw_tare or 0)) / sensor.raw_scale)
+    return sensor.correct(sensor_lib.scale_grams(raw, sensor.raw_tare, sensor.raw_scale))
 
 
 def _latest_fault(sensor):
     """The fault reason on the weight sensor's newest measurement, if it was rejected."""
     m = sensor.measurements.order_by("-id").only("detail").first()
     return (m.detail or {}).get("fault") if m else None
+
+
+def _signal_fault(sensor):
+    """A broken signal only (nothing connected, full scale). Grams outside the scale's range are not
+    counted: that is what an outdated calibration looks like, and calibrating again is the cure."""
+    m = sensor.measurements.order_by("-id").only("raw").first()
+    return sensor_lib.weight_fault(m.raw, None) if m else None
+
+
+def _span_missing(sensor):
+    """No known weight has been measured since the last Set zero, so grams still use an older span."""
+    if not sensor.raw_scale:
+        return True
+    zero = sensor.calibrations.filter(note__startswith="scale zero").first()   # newest first
+    return bool(zero and (sensor.calibrated_at is None or sensor.calibrated_at < zero.created_at))
 
 
 def _scale_context():
@@ -137,10 +158,10 @@ def _scale_context():
     noisy = spread is not None and spread > 300
     return {
         "sensor": sensor, "raw": raw, "spread": spread, "n": n, "noisy": noisy,
-        "fault": _latest_fault(sensor),
+        "fault": _latest_fault(sensor), "signal_fault": _signal_fault(sensor),
         "grams": _current_grams(sensor), "tare": sensor.raw_tare, "scale": sensor.raw_scale,
         "batch": latest.batch if latest else None,
-        "step": 3 if sensor.raw_scale else (2 if sensor.raw_tare is not None else 1),
+        "step": 1 if sensor.raw_tare is None else 2 if _span_missing(sensor) else 3,
     }
 
 
@@ -244,7 +265,7 @@ def export_csv(request):
         qs = qs.select_related("device", "batch")
     sensors = list(Sensor.objects.order_by("sensor_id"))
     header = ["timestamp", "device_id", "batch", "temp_c", "humidity_pct", "gas_index", "weight_g",
-              "weight_loss_pct", "door_open", "door_class"]
+              "weight_loss_g", "weight_loss_pct", "door_open", "door_class"]
     for s in sensors:
         header += [f"{s.sensor_id} raw ({s.raw_unit})", f"{s.sensor_id} value ({s.unit})",
                    f"{s.sensor_id} calibrated ({s.unit})"]
@@ -256,7 +277,7 @@ def export_csv(request):
             ms = {m.sensor_id: m for m in r.measurements.all()}
             row = [timezone.localtime(r.ts).isoformat(timespec="milliseconds"),
                    r.device.device_id if r.device else "", r.batch.code, r.temp_c, r.humidity, r.gas_index,
-                   r.weight_g, r.weight_loss_pct, "" if r.door_open is None else int(r.door_open), r.door_class]
+                   r.weight_g, _r(r.weight_loss_g), r.weight_loss_pct, "" if r.door_open is None else int(r.door_open), r.door_class]
             for s in sensors:
                 m = ms.get(s.pk)
                 row += [m.raw, _r(m.value), _r(m.calibrated)] if m else ["", "", ""]

@@ -9,7 +9,7 @@ from django.conf import settings
 from django.db.models import Avg, Sum
 from django.utils import timezone
 
-from .models import Alert, Batch, Device, Reading
+from .models import MIN_START_G, Alert, Batch, Device, Reading
 from .notifications import notify_new_alert
 
 # ---------------- thresholds (tune after testing the real modules) ----------------
@@ -256,12 +256,15 @@ def ingest_reading(payload, ip=None):
     weight = payload.get("weight_g")
     # The first weight becomes the starting weight (W0), unless the sender says W0 is set separately
     # (scale calibrated on the server: the first grams are usually the reference mass, not the produce).
-    if weight is not None and not batch.initial_weight_g and payload.get("auto_w0", True):
+    if weight is not None and float(weight) >= MIN_START_G and not batch.start_weight_g \
+            and payload.get("auto_w0", True):
         batch.initial_weight_g = float(weight)
         batch.save(update_fields=["initial_weight_g"])
     loss = payload.get("weight_loss_pct")
-    if loss is None and weight is not None and batch.initial_weight_g:
-        loss = (batch.initial_weight_g - float(weight)) / batch.initial_weight_g * 100
+    if loss is None and weight is not None and batch.start_weight_g:
+        loss = (batch.start_weight_g - float(weight)) / batch.start_weight_g * 100
+    if weight is not None and float(weight) < MIN_START_G:
+        loss = None   # empty tray: the produce was taken off, that is not weight loss
 
     reading = Reading.objects.create(
         batch=batch,

@@ -116,7 +116,7 @@
         <td>${SP.pill(b.state, b.state_label)}</td>
         <td><b>${SP.esc(b.action)}</b></td>
         <td class="num">${SP.fmt(b.gas_index, 2)}</td>
-        <td class="num">${SP.fmt(b.weight_loss_pct, 1, "%")}</td>
+        <td class="num">${SP.fmt(b.weight_loss_g, 1, " g")}</td>
         <td class="num">${SP.fmt(b.temp_c, 1, " °C")}</td>
         <td>${b.lid ? `<span class="pill ${b.lid.tone}">${SP.esc(b.lid.label)}</span><small class="muted lid-for">${SP.esc(b.lid.for)}</small>` : `<span class="muted">—</span>`}</td>
         <td>${b.online

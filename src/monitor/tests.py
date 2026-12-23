@@ -167,3 +167,102 @@ class CrudTests(TestCase):
         reading, _ = services.ingest_reading({"batch_id": "A", "device_id": "box-01", "temp_c": 24,
                                               "humidity": 61, "gas_index": 1.0})
         self.assertEqual(reading.batch, self.old)
+
+    # ---- scale ----
+    def weigh(self, *raws):
+        """20 s of frames with these raw weights, as the board sends them."""
+        for raw in (raws * 10)[:10]:
+            reading, _r = services.ingest_reading({
+                "device_id": "box-01", "batch_id": "A", "cal": {"tare": 1431, "scale": 0, "r0": 0, "w0": 0},
+                "sensors": {"box-01/dht22-t": 250, "box-01/dht22-h": 600, "box-01/mq135": 500, "box-01/hx711": raw}})
+        return reading
+
+    def test_scale_can_be_calibrated_again_when_out_of_range(self):
+        Sensor.objects.create(sensor_id="box-01/hx711", device=self.box, kind="weight", raw_tare=-26218, raw_scale=8.812)
+        self.assertIsNone(self.weigh(60000).weight_g)                  # 9,784 g: rejected
+        self.assertContains(self.client.get(reverse("monitor:sensors")), "needs calibrating again")
+        self.assertContains(self.client.get(reverse("monitor:batch_detail", args=[self.old.pk])), "Needs calibration")
+        self.assertIn("Calibrate again", self.client.get(reverse("monitor:api_status")).content.decode())
+        self.post("sensors", action="scale_zero")
+        self.weigh(275000)                                             # 500 g, far out of the old range
+        self.post("sensors", action="scale_span", mass="500")
+        self.assertAlmostEqual(self.weigh(189000).weight_g, 300, delta=1)
+        self.post("sensors", action="scale_start")
+        self.assertEqual(self.weigh(189000).weight_loss_pct, 0)
+
+    def test_scale_refuses_a_dead_signal(self):
+        Sensor.objects.create(sensor_id="box-01/hx711", device=self.box, kind="weight")
+        self.weigh(0)
+        self.assertContains(self.client.get(reverse("monitor:batch_detail", args=[self.old.pk])), "Sensor fault")
+        self.post("sensors", action="scale_zero")
+        self.assertIsNone(Sensor.objects.get(sensor_id="box-01/hx711").raw_tare)
+
+    def test_starting_weight_must_be_real(self):
+        Sensor.objects.create(sensor_id="box-01/hx711", device=self.box, kind="weight", raw_tare=62593, raw_scale=8.812)
+        self.weigh(62452)                                              # empty tray: -16 g
+        self.assertContains(self.post("sensors", action="scale_start"), "no produce on it")
+        self.old.refresh_from_db()
+        self.assertIsNone(self.old.initial_weight_g)
+        Batch.objects.filter(pk=self.old.pk).update(initial_weight_g=-16)   # saved before this check existed
+        self.assertEqual(self.weigh(82350).weight_loss_pct, 0)
+        page = self.client.get(reverse("monitor:batch_detail", args=[self.old.pk]))
+        self.assertContains(page, "Start weight not set")
+        Batch.objects.filter(pk=self.old.pk).update(initial_weight_g=500)
+        empty = self.weigh(62452)                                      # produce taken off: not a loss
+        self.assertEqual((empty.weight_loss_pct, empty.weight_loss_g), (0, None))
+        self.assertContains(self.client.get(reverse("monitor:batch_detail", args=[self.old.pk])), "Tray empty")
+
+    def test_weight_loss_is_shown_in_grams(self):
+        Batch.objects.filter(pk=self.old.pk).update(initial_weight_g=500)
+        services.ingest_reading({"batch_id": "A", "device_id": "box-01", "temp_c": 24, "humidity": 61,
+                                 "gas_index": 1.0, "weight_g": 485})
+        self.assertContains(self.client.get(reverse("monitor:batch_detail", args=[self.old.pk])), "15.0<small> g</small>")
+        self.assertEqual(self.client.get(reverse("monitor:api_status")).json()["batches"][0]["weight_loss_g"], 15)
+        series = self.client.get(reverse("monitor:api_batch_series", args=[self.old.pk])).json()
+        self.assertEqual((series["weight_loss_g"], series["loss_limits_g"]), ([None, 15], [10, 25]))
+        rows = b"".join(self.client.get(reverse("monitor:sensor_export")).streaming_content).decode().splitlines()
+        self.assertIn("485.0,15.0,3.0,", rows[-1])
+        self.assertEqual(self.client.get(reverse("monitor:dashboard")).status_code, 200)
+
+    def test_alert_email_shows_grams(self):
+        from django.template.loader import render_to_string
+        self.old.initial_weight_g, self.reading.weight_g = 500, 480
+        self.reading.batch = self.old
+        for name in ("alert.txt", "alert.html"):
+            self.assertIn("20.0 g", render_to_string(f"monitor/email/{name}", {"latest": self.reading, "batch": self.old}))
+
+    def test_zero_and_span_need_a_steady_signal(self):
+        hx = Sensor.objects.create(sensor_id="box-01/hx711", device=self.box, kind="weight")
+        self.weigh(93824, 97637, 95224, 94422, 96578)                  # weight on and still moving
+        self.assertContains(self.post("sensors", action="scale_zero"), "not steady yet")
+        self.weigh(61141, 61171)
+        self.post("sensors", action="scale_zero")
+        self.weigh(61900, 63900, 62900, 61000)                         # change no bigger than the noise
+        self.assertContains(self.post("sensors", action="scale_span", mass="500"), "not clear enough")
+        self.weigh(95500, 95900)
+        self.post("sensors", action="scale_span", mass="500")
+        hx.refresh_from_db()
+        self.assertAlmostEqual(hx.raw_scale, 69, delta=1)
+
+    def test_span_is_required_after_a_new_zero(self):
+        Sensor.objects.create(sensor_id="box-01/hx711", device=self.box, kind="weight", raw_tare=94810, raw_scale=3.536,
+                              calibrated_at=self.now)
+        step = lambda: self.client.get(reverse("monitor:sensors")).context["scale"]["step"]
+        self.assertEqual(step(), 3)
+        self.weigh(61442, 61453)
+        self.post("sensors", action="scale_zero")
+        self.assertEqual(step(), 2)
+        self.weigh(95500)
+        self.assertContains(self.post("sensors", action="scale_start"), "Step 2 is missing")
+        self.post("sensors", action="scale_span", mass="500")
+        self.assertEqual(step(), 3)
+        self.post("sensors", action="scale_start")
+        self.old.refresh_from_db()
+        self.assertAlmostEqual(self.old.initial_weight_g, 500, delta=1)
+
+    def test_empty_tray_shows_exactly_zero(self):
+        hx = Sensor.objects.create(sensor_id="box-01/hx711", device=self.box, kind="weight", raw_tare=61285, raw_scale=3.536)
+        self.assertEqual(self.weigh(61298).weight_g, 0)                # was 3.7 g
+        self.assertEqual(self.client.get(reverse("monitor:sensors")).context["scale"]["grams"], 0)
+        Sensor.objects.filter(pk=hx.pk).update(raw_scale=70)
+        self.assertEqual([self.weigh(61285 + 70 * g).weight_g for g in (-3, 4, 25, 500)], [0, 0, 25, 500])
