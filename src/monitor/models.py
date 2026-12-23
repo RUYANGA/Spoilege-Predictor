@@ -25,6 +25,10 @@ SHELF_LIFE_DAYS = {
 }
 
 
+# A starting weight below this is an empty tray or noise, not produce (the firmware uses the same limit).
+MIN_START_G = 20
+
+
 class Device(models.Model):
     """One ESP32 storage box."""
 
@@ -87,6 +91,12 @@ class Batch(models.Model):
         return self.status == self.Status.ACTIVE
 
     @property
+    def start_weight_g(self):
+        """The starting weight (W0), or None when it is not set or cannot be real."""
+        w0 = self.initial_weight_g
+        return w0 if w0 is not None and w0 >= MIN_START_G else None
+
+    @property
     def is_receiving(self):
         """The box is sending readings for this batch right now (same 3 minutes as "online")."""
         return self.is_active and self.readings.filter(ts__gte=timezone.now() - timedelta(minutes=3)).exists()
@@ -114,6 +124,17 @@ class Reading(models.Model):
     class Meta:
         ordering = ["ts"]
         indexes = [models.Index(fields=["batch", "ts"]), models.Index(fields=["device", "ts"])]
+
+    @property
+    def weight_loss_g(self):
+        """Grams lost since the starting weight; None when a weight is missing or the tray is empty."""
+        w0 = self.batch.start_weight_g
+        return None if self.weight_g is None or self.tray_empty or w0 is None else round(w0 - self.weight_g, 1)
+
+    @property
+    def tray_empty(self):
+        """Nothing on the scale: the produce was taken off, it did not lose all its weight."""
+        return self.weight_g is not None and self.weight_g < MIN_START_G
 
     def __str__(self):
         return f"{self.batch.code} @ {self.ts:%Y-%m-%d %H:%M}"

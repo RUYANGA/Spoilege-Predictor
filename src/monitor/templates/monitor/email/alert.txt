@@ -14,7 +14,7 @@ Latest readings ({{ latest.ts|date:"H:i" }}):
   Temperature      {{ latest.temp_c|floatformat:1 }} °C
   Humidity         {{ latest.humidity|floatformat:0 }} % RH
   Gas index        {{ latest.gas_index|floatformat:2 }} (1.0 = fresh, 2.0 = spoiling)
-  Weight lost      {{ latest.weight_loss_pct|floatformat:1 }} %
+  Weight lost      {% if latest.weight_loss_g is not None %}{{ latest.weight_loss_g|floatformat:1 }} g{% else %}not measured{% endif %}
   Days in storage  {{ batch.days_stored|floatformat:1 }} of {{ batch.shelf_life_days }}
 {% endif %}
 {{ action_label }}: {{ action_url }}

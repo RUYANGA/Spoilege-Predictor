@@ -112,6 +112,16 @@ def batch_r0(batch, rs_now):
     return rs_now
 
 
+ZERO_BAND_G, ZERO_BAND_COUNTS = 5, 100   # this close to the saved zero is noise: show exactly 0 g
+
+
+def scale_grams(raw, tare, scale):
+    """Raw counts -> grams, with small noise around the empty tray shown as 0 (like a shop scale)."""
+    counts = raw - (tare or 0)
+    grams = counts / scale
+    return 0.0 if abs(counts) <= ZERO_BAND_COUNTS or abs(grams) <= ZERO_BAND_G else grams
+
+
 def convert(channel, raw, cal, batch, sensor=None, provided=None):
     """Raw value -> (converted value, intermediate steps).
 
@@ -137,7 +147,7 @@ def convert(channel, raw, cal, batch, sensor=None, provided=None):
         if scale:                                         # calibrated on the board (t, c)
             return (raw - tare) / scale, {"tare": tare, "scale": scale, "by": "board"}
         if sensor is not None and sensor.raw_scale:       # calibrated on the server (Sensors page)
-            return (raw - (sensor.raw_tare or 0)) / sensor.raw_scale, {
+            return scale_grams(raw, sensor.raw_tare, sensor.raw_scale), {
                 "tare": sensor.raw_tare, "scale": sensor.raw_scale, "by": "server"}
         return None, {"note": "scale not calibrated"}
     if channel == "mc38":
@@ -342,10 +352,17 @@ def raw_window(sensor, last=3, max_age=90):
     return med, spread, len(raws[:last])
 
 
+ZERO_MAX_SPREAD = 300    # counts; a steady empty tray varies by about 30-110
+SPAN_MIN_RATIO = 20      # the known weight must move the signal this many times more than its noise
+
+
 def scale_zero(sensor, user=""):
     raw, spread, n = raw_window(sensor)
     if raw is None:
         raise ValueError("No raw weight received in the last 90 s. Is the USB reader running?")
+    if spread > ZERO_MAX_SPREAD:
+        raise ValueError(f"The signal is not steady yet (±{spread:,.0f} counts). Take everything off the tray, "
+                         "do not touch the box for 20 s, then press Set zero again.")
     sensor.raw_tare = raw
     sensor.save(update_fields=["raw_tare"])
     Calibration.objects.create(sensor=sensor, created_by=user, reference_name="Empty tray (0 g)",
@@ -364,6 +381,10 @@ def scale_span(sensor, mass_g, user=""):
     if abs(counts) < 50:
         raise ValueError(f"The raw value hardly changed ({counts:+.0f} counts). Is the weight on the tray, "
                          "and is the load cell mounted so it can bend?")
+    if abs(counts) < SPAN_MIN_RATIO * spread:
+        raise ValueError(f"The signal is not clear enough (changed {counts:+,.0f} counts, moving by ±{spread:,.0f}). "
+                         "Leave the weight on without touching it for 20 s, then press Set span again. If it still "
+                         "fails, take everything off and redo Set zero: the tray must be empty for that step.")
     sensor.raw_scale = counts / mass_g
     sensor.reference = f"Known mass {mass_g:g} g"
     sensor.calibrated_at = timezone.now()

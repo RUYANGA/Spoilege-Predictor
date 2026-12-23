@@ -67,7 +67,7 @@
           </tr>
           <tr>
             <td style="padding:12px 14px;border-bottom:1px solid #e3e8e1;color:#56645a;">Weight lost</td>
-            <td style="padding:12px 14px;border-bottom:1px solid #e3e8e1;text-align:right;font-weight:600;">{{ latest.weight_loss_pct|floatformat:1 }} %</td>
+            <td style="padding:12px 14px;border-bottom:1px solid #e3e8e1;text-align:right;font-weight:600;">{% if latest.weight_loss_g is not None %}{{ latest.weight_loss_g|floatformat:1 }} g{% else %}not measured{% endif %}</td>
           </tr>
           <tr>
             <td style="padding:12px 14px;color:#56645a;">Days in storage</td>
