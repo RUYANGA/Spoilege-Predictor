@@ -1,15 +1,14 @@
 /*
   Fresh Produce Spoilage Predictor - Group 5
-  CONSOLE VERSION: shows everything in the Serial Monitor and on the LCD.
+  CONSOLE VERSION: shows everything in the Serial Monitor. No LCD.
   No WiFi: the laptop reads the records over USB (python manage.py read_serial).
 
   Board: "WEMOS D1 R32"
-  Parts: DHT22, HX711 + 5 kg load cell, MQ-135, 16x2 I2C LCD, MC-38 reed switch, active buzzer
+  Parts: DHT22, HX711 + 5 kg load cell, MQ-135, MC-38 reed switch, active buzzer
   Fixed wiring (see the "Spoilage box wiring" guide):
-    MQ-135 AO -> IO34 (VCC on 3.3V, never 5V)   MC-38 -> IO23 and GND (no power wire)
-    Buzzer +  -> IO25, buzzer - -> GND           LCD SDA/SCL, DHT22, HX711: found automatically
-  Libraries: "DHT sensor library" (Adafruit), "HX711 Arduino Library" (Bogdan Necula),
-             "LiquidCrystal I2C" (Frank de Brabander)
+    MQ-135 AO -> IO34 (VCC on 3.3V, never 5V)   MC-38 -> IO23 (D11) and GND (no power wire)
+    Buzzer +  -> IO25 (D3), buzzer - -> GND      DHT22 (IO26), HX711 (DT IO17, SCK IO27): found automatically
+  Libraries: "DHT sensor library" (Adafruit), "HX711 Arduino Library" (Bogdan Necula)
 
   MQ-135: no resistors are used, so its VCC must be on 3.3V, NEVER 5V.
 
@@ -17,30 +16,31 @@
     t = tare (empty tray)       c = calibrate (500 g on the tray)
     n = new batch (produce on the tray)      p = find the sensor pins again
     b = buzzer test (3 beeps)
+    l = lid test: for 20 s, show every free pin that is connected to GND
 
   Output
     Every 5 s : a readable block for people (Temperature, Humidity, Weight, Gas, ...).
-    Every 2 s : one JSON frame for the database. Every sensor channel has a unique id
-                "<DEVICE_ID>/<channel>" and sends its RAW value; the board's calibration
-                constants travel with it so the server applies the same formulas:
+    Every 1 s : one JSON frame for the database (and at once when the lid opens or closes).
+                Every sensor channel has a unique id "<DEVICE_ID>/<channel>" and sends its RAW
+                value; the board's calibration constants travel with it so the server applies
+                the same formulas:
       {"device_id":"box-01","seq":12,"uptime_s":24,
        "sensors":{"box-01/dht22-t":245,"box-01/dht22-h":705,"box-01/mq135":560.4,
                   "box-01/hx711":85620,"box-01/mc38":0},
        "cal":{"tare":1406,"scale":167.2,"r0":61.8,"w0":1508},"openings":0,"open_s":0}
 */
 #include <Preferences.h>
-#include <Wire.h>
 #include <DHT.h>
 #include <HX711.h>
-#include <LiquidCrystal_I2C.h>
 
 // ---------- identity and data rate ----------
 const char* DEVICE_ID = "box-01";                  // unique per box; prefixes every sensor id
-const unsigned long FRAME_MS = 2000;               // one record every 2 s (DHT22 cannot go faster)
+const unsigned long FRAME_MS = 1000;               // one record every second (the DHT22 itself
+                                                   // updates every 2 s, so it repeats once)
 
 // ---------- MC-38 lid switch (4th sensor) and buzzer ----------
 // The switch goes between IO23 and GND, the buzzer between IO25 (+) and GND (-).
-// Neither pin is in the pin searches below, so the searches never disturb them.
+// Neither pin is in the pin search below, so the search never disturbs them.
 // Set HAS_DOOR to false only if the switch is not fitted (an empty IO23 reads "open").
 const bool HAS_DOOR = true;
 const int PIN_DOOR = 23;
@@ -50,7 +50,7 @@ const int PIN_BUZZER = 25;                         // buzzer + on IO25, - on GND
 const bool BUZZER_PASSIVE = false;
 
 const int PIN_GAS = 34;
-int pinDht = 26, pinDt = 16, pinSck = 17;          // used if the search below finds nothing
+int pinDht = 26, pinDt = 17, pinSck = 27;          // real wiring, used if the search finds nothing
 const int SEARCH[] = {26, 17, 16, 27, 14, 4, 13, 19, 18};   // never IO23 (lid) or IO25 (buzzer)
 const int SEARCH_N = 9;
 
@@ -60,14 +60,6 @@ const float CAL_WEIGHT = 500.0;                    // grams
 
 DHT* dht = nullptr;
 HX711 scaleChip;
-
-// The LCD normally uses SDA = IO21 and SCL = IO22. Other pins are tried too.
-const int LCD_PINS[] = {21, 22, 27, 14, 4, 13, 19, 18, 32, 33};
-const int LCD_PINS_N = 10;
-LiquidCrystal_I2C* lcd = nullptr;
-uint8_t lcdAddr = 0;
-char lcdStatus[64] = "not checked";
-
 Preferences store;
 
 float tareRaw = 0, scaleF = 0, r0 = 0, w0 = 0;     // saved, so a restart does not lose them
@@ -79,6 +71,7 @@ bool doorOpen = false;
 unsigned long doorOpenedAt = 0, doorCheckAt = 0;
 int openingsSinceFrame = 0;
 unsigned long frameSeq = 0;
+bool frameNow = false;                             // lid changed: send a frame at once
 
 // ---------- Values ----------
 float grams()    { return (scaleF != 0 && !isnan(rawW)) ? (rawW - tareRaw) / scaleF : NAN; }
@@ -114,9 +107,14 @@ const char* advice() {
 int beepsLeft = 0, beepMs = 150;
 unsigned long beepAt = 0, alarmAt = 0;
 
+// tone() is missing from older ESP32 board packages, so a passive buzzer gets
+// its 2.7 kHz signal from the board's own PWM (ledc) instead.
 void buzzer(bool on) {
-  if (BUZZER_PASSIVE) { if (on) tone(PIN_BUZZER, 2700); else noTone(PIN_BUZZER); }
-  else digitalWrite(PIN_BUZZER, on ? HIGH : LOW);
+  if (BUZZER_PASSIVE) {
+    static bool ready = false;
+    if (!ready) { ledcSetup(0, 2700, 8); ledcAttachPin(PIN_BUZZER, 0); ready = true; }
+    ledcWrite(0, on ? 128 : 0);
+  } else digitalWrite(PIN_BUZZER, on ? HIGH : LOW);
 }
 
 void beep(int n, int ms) { beepsLeft = n * 2; beepMs = ms; beepAt = 0; }
@@ -166,62 +164,6 @@ bool findDht(bool hxFound) {
   return false;
 }
 
-// ---------- Finding the LCD ----------
-bool i2cFound(uint8_t addr) { Wire.beginTransmission(addr); return Wire.endTransmission() == 0; }
-
-// The LCD board pulls SDA and SCL high. A pin that stays high against the weak
-// internal pull-down has a powered device on it.
-bool pulledHigh(int p) {
-  pinMode(p, INPUT_PULLDOWN);
-  delay(2);
-  return digitalRead(p) == HIGH;
-}
-
-bool tryLcd(int sda, int scl) {
-  Wire.begin(sda, scl);
-  delay(5);
-  for (int i = 0; i < 16; i++) {
-    uint8_t addr = i < 8 ? 0x27 - i : 0x3F - (i - 8);       // 0x27..0x20, then 0x3F..0x38
-    if (!i2cFound(addr)) continue;
-    if (lcd) delete lcd;
-    lcd = new LiquidCrystal_I2C(addr, 16, 2);
-    lcd->init();
-    lcd->backlight();
-    lcdAddr = addr;
-    snprintf(lcdStatus, sizeof lcdStatus, "OK, SDA = IO%d, SCL = IO%d, address 0x%02X", sda, scl, addr);
-    return true;
-  }
-  return false;
-}
-
-bool findLcd() {
-  int high[LCD_PINS_N], n = 0;
-  for (int i = 0; i < LCD_PINS_N; i++) {
-    int p = LCD_PINS[i];
-    if (p == pinDht || p == pinDt || p == pinSck) continue;
-    if (pulledHigh(p)) high[n++] = p;
-  }
-  for (int a = 0; a < n; a++)
-    for (int b = 0; b < n; b++)
-      if (a != b && tryLcd(high[a], high[b])) return true;
-  if (n == 0)      snprintf(lcdStatus, sizeof lcdStatus, "no power or no wires. Check VCC, GND, SDA, SCL");
-  else if (n == 1) snprintf(lcdStatus, sizeof lcdStatus, "only one wire works (IO%d). Check the other", high[0]);
-  else             snprintf(lcdStatus, sizeof lcdStatus, "wires on IO%d, IO%d, but no answer. Check GND", high[0], high[1]);
-  return false;
-}
-
-// If the LCD is missing, look again every 10 s. If it is unplugged, notice it.
-void watchLcd() {
-  static unsigned long t = 0;
-  if (millis() - t < (lcd ? 2000UL : 10000UL)) return;
-  t = millis();
-  if (lcd && !i2cFound(lcdAddr)) {
-    delete lcd;
-    lcd = nullptr;
-    snprintf(lcdStatus, sizeof lcdStatus, "disconnected");
-  } else if (!lcd && findLcd()) Serial.printf(">> LCD %s\n", lcdStatus);
-}
-
 void findSensors() {
   Serial.println("\nLooking for the sensors, about 10 seconds...");
   if (dht) { delete dht; dht = nullptr; }
@@ -230,11 +172,9 @@ void findSensors() {
   if (dh) Serial.printf("  [OK]   DHT22 on IO%d\n", pinDht);
   else    Serial.println("  [FAIL] DHT22: check +, - and out");
   if (hx) Serial.printf("  [OK]   HX711 with DT on IO%d and SCK on IO%d\n", pinDt, pinSck);
-  else    Serial.println("  [FAIL] HX711: check VCC, GND, DT and SCK");
+  else    Serial.printf("  [FAIL] HX711 not found, using DT IO%d and SCK IO%d: check VCC, GND, DT and SCK\n", pinDt, pinSck);
   if (!dht) { dht = new DHT(pinDht, DHT22); dht->begin(); }
   scaleChip.begin(pinDt, pinSck);
-  if (lcd) { delete lcd; lcd = nullptr; }
-  Serial.printf(findLcd() ? "  [OK]   LCD %s\n" : "  [FAIL] LCD: %s\n", lcdStatus);
   if (HAS_DOOR) Serial.printf("  [OK]   MC-38 lid switch on IO%d (now %s)\n", PIN_DOOR,
                               digitalRead(PIN_DOOR) == HIGH ? "OPEN - close the lid to test it" : "closed");
   Serial.printf("  [OK]   Buzzer on IO%d (you heard one beep at start)\n", PIN_BUZZER);
@@ -267,12 +207,21 @@ void readSensors() {
     rawAt = millis();
   } else if (millis() - rawAt > 5000) rawW = NAN;
 
-  // Lid: polled every 50 ms (debounce). Closed -> open -> closed counts as one opening.
+  // Lid: polled every 50 ms. A new state only counts once it has held for 3 polls (150 ms),
+  // so a loose wire or contact bounce is not counted as openings. Closed -> open -> closed is one
+  // opening. A change is printed and sent to the database at once.
+  static int stable = 0;
   if (HAS_DOOR && millis() - doorCheckAt >= 50) {
     doorCheckAt = millis();
     bool open = digitalRead(PIN_DOOR) == HIGH;                // magnet away = switch open = HIGH
-    if (open && !doorOpen) { doorOpen = true; doorOpenedAt = millis(); }
-    else if (!open && doorOpen) { doorOpen = false; openingsSinceFrame++; }
+    stable = (open != doorOpen) ? stable + 1 : 0;
+    if (stable >= 3) {
+      stable = 0;
+      doorOpen = open;
+      if (open) doorOpenedAt = millis(); else openingsSinceFrame++;
+      frameNow = true;
+      Serial.println(open ? ">> Lid OPENED" : ">> Lid CLOSED");
+    }
   }
 }
 
@@ -286,14 +235,15 @@ void addRaw(String& s, const char* channel, float v, int decimals, bool& first) 
 
 void sendFrame() {
   static unsigned long t = 0;
-  if (millis() - t < FRAME_MS) return;
+  if (!frameNow && millis() - t < FRAME_MS) return;
   t = millis();
+  frameNow = false;
   String s = "{\"device_id\":\""; s += DEVICE_ID;
   s += "\",\"seq\":"; s += ++frameSeq;
   s += ",\"uptime_s\":"; s += millis() / 1000;
   s += ",\"sensors\":{";
   bool first = true;
-  addRaw(s, "dht22-t", isnan(temp) ? NAN : roundf(temp * 10), 0, first);   // DHT22 data word, 0.1 °C
+  addRaw(s, "dht22-t", isnan(temp) ? NAN : roundf(temp * 10), 0, first);   // DHT22 data word, 0.1 C
   addRaw(s, "dht22-h", isnan(hum) ? NAN : roundf(hum * 10), 0, first);     // DHT22 data word, 0.1 % RH
   addRaw(s, "mq135", gasAdc, 1, first);                                      // ADC counts 0..4095
   addRaw(s, "hx711", rawW, 0, first);                                        // HX711 counts
@@ -329,42 +279,44 @@ void showConsole() {                                          // every 5 seconds
     Serial.printf("Weight lost : %.2f %%   (%s)\n", lossPct(), classL(lossPct()));
   }
   if (HAS_DOOR) Serial.printf("Lid         : %s\n", doorOpen ? "OPEN" : "closed");
-  Serial.printf("LCD         : %s\n", lcdStatus);
   Serial.printf("Batch state : %s\n", batchState());
   Serial.printf("Advice      : %s\n", advice());
 }
 
-void line(int row, const char* s) {
-  char b[17];
-  snprintf(b, sizeof b, "%-16s", s);
-  lcd->setCursor(0, row);
-  lcd->print(b);
+// ---------- Lid test (command l) ----------
+// For 20 s, every free pin gets its pull-up and is read twice a second. A pin that reads LOW is
+// connected to GND, so moving the magnet on and off the MC-38 shows which pin its wire is on.
+const int FREE_PINS[] = {2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 26, 27, 32, 33};
+const int FREE_N = sizeof(FREE_PINS) / sizeof(FREE_PINS[0]);
+
+bool pinInUse(int p) {
+  return p == pinDht || p == pinDt || p == pinSck || p == PIN_BUZZER || p == PIN_GAS;
 }
 
-void showLcd() {                                              // a new page every 3 seconds
-  static unsigned long t = 0;
-  static int page = 0;
-  if (!lcd || millis() - t < 3000) return;
-  t = millis();
-  char a[24], b[24];
-  if (page == 0) {
-    if (isnan(temp)) snprintf(a, sizeof a, "Check DHT22");
-    else snprintf(a, sizeof a, "T:%.1fC H:%.0f%%", temp, hum);
-    snprintf(b, sizeof b, "%s", advice());
-  } else if (page == 1) {
-    if (isnan(rawW)) snprintf(a, sizeof a, "Check HX711");
-    else if (scaleF == 0) snprintf(a, sizeof a, "Scale: do t, c");
-    else snprintf(a, sizeof a, "Weight:%.0fg", grams());
-    if (isnan(lossPct())) snprintf(b, sizeof b, "Lost: no batch");
-    else snprintf(b, sizeof b, "Lost:%.1f%%", lossPct());
-  } else {
-    if (isnan(gasIndex())) snprintf(a, sizeof a, "Gas:%.2fV", gasV);
-    else snprintf(a, sizeof a, "Gas index:%.2f", gasIndex());
-    snprintf(b, sizeof b, "State:%s", batchState());
+void lidTest() {
+  Serial.println(">> Lid test for 20 s. Put the magnet on the switch, take it off, repeat.");
+  Serial.printf(">> The switch must be on IO%d (D11). Pins in use by other sensors are skipped.\n", PIN_DOOR);
+  for (int i = 0; i < FREE_N; i++) if (!pinInUse(FREE_PINS[i])) pinMode(FREE_PINS[i], INPUT_PULLUP);
+  delay(20);
+  String before = "-";
+  unsigned long end = millis() + 20000UL;
+  while (millis() < end) {
+    String low = "";
+    for (int i = 0; i < FREE_N; i++) {
+      int p = FREE_PINS[i];
+      if (!pinInUse(p) && digitalRead(p) == LOW) { low += " IO"; low += p; }
+    }
+    if (low != before) {
+      if (low.length()) Serial.printf(">> At GND now:%s%s\n", low.c_str(),
+                                      low.indexOf("IO23") >= 0 ? "   <- lid switch CLOSED on the right pin" : "");
+      else Serial.println(">> At GND now: none (switch open, or not connected)");
+      before = low;
+    }
+    delay(500);
   }
-  line(0, a);
-  line(1, b);
-  page = (page + 1) % 3;
+  Serial.println(">> Lid test done. If no pin ever showed, the switch never closed: check its wires,");
+  Serial.println(">> or touch a wire from D11 straight to GND to test the board.");
+  pinMode(PIN_DOOR, INPUT_PULLUP);
 }
 
 // ---------- Commands ----------
@@ -372,6 +324,7 @@ void commands() {
   if (!Serial.available()) return;
   char c = Serial.read();
   if (c == 'p') { findSensors(); return; }
+  if (c == 'l') { lidTest(); return; }
   if (c == 'b') { Serial.printf(">> Buzzer test on IO%d: 3 beeps\n", PIN_BUZZER); beep(3, 150); return; }
   if (c != 't' && c != 'c' && c != 'n') return;
   if (!scaleChip.wait_ready_timeout(1000)) { Serial.println(">> HX711 is not answering"); beep(1, 600); return; }
@@ -409,7 +362,6 @@ void setup() {
   buzzer(true); delay(120); buzzer(false);                    // start-up beep
   if (HAS_DOOR) pinMode(PIN_DOOR, INPUT_PULLUP);              // closed = LOW (to GND), open = HIGH
   findSensors();
-  if (lcd) { line(0, "Spoilage box"); line(1, "Group 5"); }
   store.begin("console", false);
   tareRaw = store.getFloat("tare", 0);
   scaleF  = store.getFloat("scale", 0);
@@ -417,7 +369,7 @@ void setup() {
   r0      = store.getFloat("r0", 0);
   if (HAS_DOOR) doorOpen = digitalRead(PIN_DOOR) == HIGH;
   Serial.printf("Device %s: one database frame every %lu ms\n", DEVICE_ID, FRAME_MS);
-  Serial.println("Commands: t = tare, c = calibrate, n = new batch, p = find pins, b = buzzer test");
+  Serial.println("Commands: t = tare, c = calibrate, n = new batch, p = find pins, b = buzzer test, l = lid test");
 }
 
 void loop() {
@@ -425,7 +377,5 @@ void loop() {
   readSensors();
   sendFrame();
   showConsole();
-  watchLcd();
-  showLcd();
   runBuzzer();
 }
