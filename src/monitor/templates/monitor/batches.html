@@ -17,7 +17,7 @@
     </div>
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th>Batch</th><th>Status</th><th>Days left</th><th>Stored</th><th>Readings</th><th>Box</th></tr></thead>
+        <thead><tr><th>Batch</th><th>Status</th><th>Days left</th><th>Stored</th><th>Readings</th><th>Data</th></tr></thead>
         <tbody>
         {% for row in rows %}{% with b=row.batch s=row.summary %}
           <tr class="clickable" onclick="location.href='{% url 'monitor:batch_detail' b.pk %}'">
@@ -31,7 +31,10 @@
             <td class="num">{% if s and s.days_left is not None %}<b>{{ s.days_left }}</b> days{% elif b.spoiled_at %}<span class="muted">Spoiled after {{ b.days_stored|floatformat:1 }} d</span>{% else %}<span class="muted">—</span>{% endif %}</td>
             <td><span title="{{ b.stored_at }}">{{ b.stored_at|date:"d M, H:i" }}</span><br><span class="muted" style="font-size:12px">{{ b.stored_at|naturaltime }}</span></td>
             <td class="num">{{ b.n_readings|intcomma }}</td>
-            <td class="muted">{{ b.device|default:"—" }}</td>
+            <td>{% if s.online %}<span class="status on"><span class="dot pulse"></span>Live</span><small class="muted">{{ b.device|default:"" }} · {{ s.last_seen }}</small>
+              {% elif s and s.last_seen %}<span class="status off"><span class="dot off"></span>Offline</span><small class="muted">last {{ s.last_seen }} · {{ s.last_seen_ago }} ago</small>
+              {% elif s %}<span class="status off"><span class="dot off"></span>No data yet</span>
+              {% else %}<span class="muted">{{ b.device|default:"—" }}</span>{% endif %}</td>
           </tr>
         {% endwith %}{% empty %}
           <tr><td colspan="6"><div class="empty">No batches here yet.</div></td></tr>

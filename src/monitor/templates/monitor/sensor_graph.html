@@ -376,7 +376,7 @@
   });
 
   load();
-  setInterval(() => { if (!fixed && !document.hidden) load(); }, 5000);
+  setInterval(() => { if (!fixed && !document.hidden) load(); }, SP.REFRESH_MS);
 })();
 </script>
 {% endblock %}

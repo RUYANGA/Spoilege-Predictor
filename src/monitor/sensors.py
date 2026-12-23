@@ -32,6 +32,7 @@ ADC_VREF = 3.3          # V at full scale (11 dB attenuation)
 GAS_VCC = 3.3           # MQ-135 supplied from 3.3 V, no divider
 GAS_RL_KOHM = 10.0      # MQ-135 load resistor (cancels out in R0 / Rs)
 LEFT_OPEN_S = 5 * 60    # lid open this long = "Left open"
+MAX_OPENINGS_PER_FRAME = 5   # more than this between two frames is electrical noise, not a person
 OPENINGS_PER_HOUR = 5   # more than this in an hour = "Opened often"
 R0_NOTE = "gas_r0_kohm="
 LEGACY_V_NOTE = "usb_gas_baseline_v="   # baseline voltage saved by older versions of the USB reader
@@ -211,6 +212,14 @@ def ingest_frame(frame, ip=None):
     # otherwise ingest_reading works the loss out from the batch's starting weight
 
     door = by_channel.get("mc38")
+    openings = int(_num(frame.get("openings")) or 0)
+    if openings > MAX_OPENINGS_PER_FRAME:
+        # nobody opens a lid this often between two frames: the switch wire is loose or touches
+        # another signal. Keep the count as a diagnosis on the lid measurement, do not count it.
+        for r in rows:
+            if channel_of(r[0].sensor_id) == "mc38":
+                r[4]["fault"] = f"lid signal noise: {openings} changes in one frame (loose wire?)"
+        openings = 0
     payload = {
         "device_id": device.device_id, "batch_id": code, "produce": frame.get("produce"),
         "temp_c": round(by_channel["dht22-t"], 2),
@@ -218,9 +227,9 @@ def ingest_frame(frame, ip=None):
         "gas_index": round(by_channel["mq135"], 3),
         "weight_g": round(weight, 1) if weight is not None else None,
         "weight_loss_pct": round(loss, 2) if loss is not None else None,
-        "openings": int(_num(frame.get("openings")) or 0),
+        "openings": openings,
         "open_seconds": int(_num(frame.get("open_s")) or 0),
-        "door_class": door_class(device, door, _num(frame.get("open_s")) or 0, int(_num(frame.get("openings")) or 0)),
+        "door_class": door_class(device, door, _num(frame.get("open_s")) or 0, openings),
         "ts": frame.get("ts"),
         # W0 comes from the board (n) or from "Set starting weight" on the Sensors page
         "auto_w0": bool(hx and hx[4].get("by") == "board") or w0 > 0,
@@ -244,6 +253,40 @@ def door_class(device, door, open_s, openings_now):
     hour = Reading.objects.filter(device=device, ts__gte=timezone.now() - timedelta(hours=1))
     total = sum(hour.values_list("openings", flat=True)) + openings_now
     return "Opened often" if total > OPENINGS_PER_HOUR else "Closed"
+
+
+def lid_now(latest):
+    """The lid right now, from the newest reading: open/closed, since when, and a label.
+    None when the box has no lid switch (MC-38) or has never reported it."""
+    if latest is None or latest.door_open is None:
+        return None
+    is_open = bool(latest.door_open)
+    same_box = Reading.objects.filter(device_id=latest.device_id, ts__lte=latest.ts)
+    other = same_box.filter(door_open=not is_open).order_by("-ts").values_list("ts", flat=True).first()
+    first = same_box.filter(door_open=is_open)
+    if other is not None:
+        first = first.filter(ts__gt=other)
+    since = first.order_by("ts").values_list("ts", flat=True).first() or latest.ts
+    seconds = max((timezone.now() - since).total_seconds(), 0)
+    if not is_open:
+        label, tone = "Closed", "fresh"
+    elif seconds >= LEFT_OPEN_S:
+        label, tone = "Left open", "spoiling"
+    else:
+        label, tone = "Open", "ripe"
+    return {"open": is_open, "since": since, "seconds": int(seconds), "label": label, "tone": tone,
+            "for": _duration(seconds)}
+
+
+def _duration(seconds):
+    s = int(seconds)
+    if s < 60:
+        return f"{s} s"
+    if s < 3600:
+        return f"{s // 60} min"
+    if s < 86400:
+        return f"{s // 3600} h {s % 3600 // 60} min"
+    return f"{s // 86400} d {s % 86400 // 3600} h"
 
 
 # ---------------- reference calibration ----------------
