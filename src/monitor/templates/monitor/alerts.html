@@ -4,9 +4,15 @@
 {% block subtitle %}Spoilage, storage and handling problems detected by the rules{% endblock %}
 {% block actions %}
   {% include "monitor/_live.html" %}
-  <span data-live id="alerts-actions">{% if counts.open %}
+  <span data-live id="alerts-actions" style="display:inline-flex;gap:8px">{% if counts.open %}
   <form method="post" action="{% url 'monitor:alert_resolve' 0 %}">{% csrf_token %}
     <button class="btn" data-confirm="All {{ counts.open }} open alerts will be marked as resolved." data-confirm-title="Resolve all alerts?" data-confirm-ok="Resolve all">Resolve all</button>
+  </form>
+  {% endif %}
+  {% if user.is_staff and counts.all > counts.open %}
+  <form method="post" action="{% url 'monitor:alert_clear' %}">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="btn btn-danger" data-danger data-confirm="Every resolved alert will be permanently deleted. Open alerts stay." data-confirm-title="Delete resolved alerts?" data-confirm-ok="Delete resolved">Delete resolved</button>
   </form>
   {% endif %}</span>
 {% endblock %}
@@ -37,6 +43,17 @@
           <form method="post" action="{% url 'monitor:alert_resolve' a.pk %}">{% csrf_token %}
             <input type="hidden" name="next" value="{{ request.get_full_path }}">
             <button class="btn btn-sm">Resolve</button>
+          </form>
+          {% else %}
+          <form method="post" action="{% url 'monitor:alert_reopen' a.pk %}">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm">Reopen</button>
+          </form>
+          {% endif %}
+          {% if user.is_staff %}
+          <form method="post" action="{% url 'monitor:alert_delete' a.pk %}">{% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-sm btn-danger" data-danger data-confirm="“{{ a.title }}” ({{ a.created_at|date:"d M, H:i" }}) will be permanently deleted." data-confirm-title="Delete alert?" data-confirm-ok="Delete alert">Delete</button>
           </form>
           {% endif %}
         </div>

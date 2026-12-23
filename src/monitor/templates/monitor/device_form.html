@@ -1,0 +1,40 @@
+{% extends "monitor/base.html" %}
+{% load humanize %}
+{% block title %}{% if device %}Edit {{ device }}{% else %}Add box{% endif %}{% endblock %}
+{% block back %}{% url 'monitor:device' as back_url %}{% include "monitor/_back.html" with url=back_url label="Device & API" %}{% endblock %}
+{% block heading %}{% if device %}Edit {{ device }}{% else %}Add a storage box{% endif %}{% endblock %}
+{% block subtitle %}{% if device %}{{ device.device_id }} · {{ n_readings|intcomma }} readings{% else %}Boxes are also added by themselves when they first send data{% endif %}{% endblock %}
+
+{% block content %}
+<div class="form-page">
+  <form method="post" class="card" novalidate>{% csrf_token %}
+    <div class="card-head"><h2>Box details</h2></div>
+    <div class="card-body form">
+      {% if form.errors %}<div class="message error" role="alert">Please fix the highlighted fields below.</div>{% endif %}
+      {% for field in form %}{% include "accounts/_field.html" with show_help=True %}{% endfor %}
+    </div>
+    <div class="form-footer">
+      <a class="btn" href="{% url 'monitor:device' %}">Cancel</a>
+      <button class="btn btn-primary">{% if device %}Save changes{% else %}Add box{% endif %}</button>
+    </div>
+  </form>
+
+  {% if device %}
+  <aside class="form">
+    <section class="card danger-zone">
+      <div class="card-head"><h2>Delete box</h2></div>
+      <div class="card-body form" style="gap:12px">
+        {% if n_readings %}
+        <p class="muted" style="margin:0">This box has {{ n_readings|intcomma }} readings, so it can't be deleted: its raw sensor values and calibration would be lost with it.</p>
+        {% else %}
+        <p class="muted" style="margin:0">Removes the box and its sensor calibration.{% if n_batches %} Its {{ n_batches }} batch{{ n_batches|pluralize:"es" }} stay, without a box.{% endif %} This cannot be undone.</p>
+        <form method="post" action="{% url 'monitor:device_delete' device.pk %}">{% csrf_token %}
+          <button class="btn btn-solid-danger" data-danger style="width:100%" data-confirm="Box {{ device }} and its sensor calibration will be permanently deleted." data-confirm-title="Delete box?" data-confirm-ok="Delete box">Delete box</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+  </aside>
+  {% endif %}
+</div>
+{% endblock %}

@@ -86,6 +86,11 @@ class Batch(models.Model):
     def is_active(self):
         return self.status == self.Status.ACTIVE
 
+    @property
+    def is_receiving(self):
+        """The box is sending readings for this batch right now (same 3 minutes as "online")."""
+        return self.is_active and self.readings.filter(ts__gte=timezone.now() - timedelta(minutes=3)).exists()
+
     def latest_reading(self):
         return self.readings.order_by("-ts").first()
 

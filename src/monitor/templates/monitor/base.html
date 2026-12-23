@@ -38,6 +38,9 @@
       <a href="{% url 'monitor:batches' %}" class="{% if page == 'batches' %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
         Batches</a>
+      <a href="{% url 'monitor:readings' %}" class="{% if page == 'readings' %}active{% endif %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/></svg>
+        Readings</a>
       <a href="{% url 'monitor:alerts' %}" class="{% if page == 'alerts' %}active{% endif %}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>
         Alerts <span data-live id="nav-alerts">{% if nav_open_alerts %}<span class="badge">{{ nav_open_alerts }}</span>{% endif %}</span></a>

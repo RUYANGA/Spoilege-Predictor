@@ -21,6 +21,7 @@
           <ul class="role-perms">
             <li>View dashboard &amp; charts</li>
             <li>Manage batches &amp; alerts</li>
+            <li class="{% if radio.data.value != 'admin' %}no{% endif %}">Delete data &amp; manage boxes</li>
             <li class="{% if radio.data.value != 'admin' %}no{% endif %}">Manage users</li>
           </ul>
           <span class="role-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span>
