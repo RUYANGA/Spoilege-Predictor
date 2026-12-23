@@ -5,7 +5,10 @@
 {% block content %}
 <form method="post" class="form">{% csrf_token %}
   {% if form.non_field_errors %}
-    <div class="message error">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
+    <div class="message error form-alert" role="alert">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/></svg>
+      <span>{% for e in form.non_field_errors %}{{ e }}{% endfor %}</span>
+    </div>
   {% endif %}
   {% for field in form %}{% include "accounts/_field.html" %}{% endfor %}
   <input type="hidden" name="next" value="{{ next }}">

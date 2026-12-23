@@ -248,6 +248,8 @@ table.table { width: 100%; border-collapse: collapse; }
 .message.success { background: var(--fresh-bg); border-color: #bfe5cc; color: #165f36; }
 .message.info { background: var(--info-bg); border-color: #c5d9ef; color: #23578d; }
 .message.error { background: var(--spoil-bg); border-color: #f3c3be; color: #9e2a22; }
+.form-alert { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
+.form-alert svg { width: 18px; height: 18px; flex: none; }
 
 /* ---------- code ---------- */
 .codeblock { background: #0f2219; color: #d6eadc; border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 0; line-height: 1.6; }
