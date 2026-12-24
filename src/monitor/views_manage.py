@@ -8,6 +8,7 @@ from functools import wraps
 
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.db.models import Avg, Count, Max, Min, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -111,6 +112,19 @@ def device_delete(request, pk):
 
 
 # ======================= readings =======================
+def _reading_stats(qs):
+    """Counts, averages and ranges of the readings that match the filter (every page, not only this one)."""
+    midnight = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    s = qs.order_by().aggregate(
+        n=Count("id"), today=Count("id", filter=Q(ts__gte=midnight)), last=Max("ts"),
+        lid_open=Count("id", filter=Q(door_open=True)), lid_known=Count("door_open"),
+        **{f"{key}_{name}": fn(field) for key, field in (("temp", "temp_c"), ("hum", "humidity"), ("gas", "gas_index"))
+           for name, fn in (("avg", Avg), ("min", Min), ("max", Max))},
+    )
+    s["lid_pct"] = s["lid_open"] / s["lid_known"] * 100 if s["lid_known"] else None
+    return s
+
+
 def reading_list(request):
     form = ReadingFilterForm(request.GET or None)
     qs = Reading.objects.select_related("batch", "device").order_by("-ts", "-id")
@@ -127,6 +141,7 @@ def reading_list(request):
     return render(request, "monitor/readings.html", {
         "page": "readings", "form": form, "readings": Paginator(qs, PAGE_SIZE).get_page(request.GET.get("page")),
         "qs": params.urlencode(), "filtered": bool(params), "batches": Batch.objects.all(),
+        "stats": _reading_stats(qs),
     })
 
 
