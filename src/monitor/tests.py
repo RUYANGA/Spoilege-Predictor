@@ -1,12 +1,16 @@
 """Create / edit / delete pages: permissions, and the protections around live data."""
+import io
 from datetime import timedelta
+from types import SimpleNamespace
+from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from . import services
+from .management.commands import read_serial
 from .models import Alert, Batch, Device, Measurement, Reading, Sensor
 
 NOTES = "usb_gas_baseline_v=0.393\ngas_r0_kohm=73.969"
@@ -266,3 +270,49 @@ class CrudTests(TestCase):
         self.assertEqual(self.client.get(reverse("monitor:sensors")).context["scale"]["grams"], 0)
         Sensor.objects.filter(pk=hx.pk).update(raw_scale=70)
         self.assertEqual([self.weigh(61285 + 70 * g).weight_g for g in (-3, 4, 25, 500)], [0, 0, 25, 500])
+
+    # ---- USB reader defaults ----
+    def test_reader_picks_the_batch_used_last(self):
+        choose = read_serial.choose_batch
+        self.assertEqual(choose(None, None, "box-01"), ("A", "tomato"))
+        newer = self.batch("M")
+        Batch.objects.filter(pk=newer.pk).update(produce="mango")
+        self.assertEqual(choose(None, None, "box-01"), ("A", "tomato"))    # M has no readings yet
+        self.read(newer)
+        self.assertEqual(choose(None, None, "box-01"), ("M", "mango"))
+        self.assertEqual(choose("A", "banana", "box-01"), ("A", "tomato"))
+        self.assertEqual(choose("Z", "banana", "box-01"), ("Z", "banana"))
+        Batch.objects.update(status="sold")
+        self.assertEqual(choose(None, None, "box-01"), ("A", "tomato"))    # starts a new batch A
+
+
+class UsbReaderTests(SimpleTestCase):
+    """The reader must start the ESP32 cleanly, and wake a silent board."""
+
+    class Port:
+        def __init__(self):
+            object.__setattr__(self, "log", [])
+
+        def __setattr__(self, key, value):
+            self.log.append((key, value))
+
+        def open(self):
+            self.log.append("open")
+
+    def test_board_is_started_cleanly_when_the_port_opens(self):
+        port = read_serial.open_port(SimpleNamespace(Serial=self.Port), "/dev/x", 115200)
+        opened = port.log.index("open")
+        self.assertLess(port.log.index(("dtr", False)), opened)
+        self.assertLess(port.log.index(("rts", False)), opened)
+        self.assertEqual(port.log[opened + 1:], [("dtr", False), ("rts", True), ("rts", False)])
+
+    def test_silent_board_is_reset_once_per_period(self):
+        cmd = read_serial.Command(stdout=io.StringIO())
+        cmd.conn, cmd.last_heard = self.Port(), 0
+        serial = SimpleNamespace(SerialException=IOError)
+        with mock.patch.object(read_serial, "time") as clock:
+            for now, raw in ((19, b""), (20, b"x"), (39, b""), (41, b""), (42, b"")):
+                clock.monotonic.return_value = now
+                cmd._check_silence(serial, raw)
+        self.assertEqual(cmd.conn.log, [("dtr", False), ("rts", True), ("rts", False)])
+        self.assertIn("resetting it", cmd.stdout.getvalue())
