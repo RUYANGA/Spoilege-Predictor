@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Read the real ESP32 over USB. The port is found automatically.
-# Usage: ./scripts/read_serial.sh [--verbose] [--batch C --produce tomato] [--port /dev/ttyUSB1]
+# Usage: ./scripts/read_serial.sh      no options needed: it saves to the batch used last
+#        options: [--batch D --produce banana] [--quiet] [--port /dev/ttyUSB1]
 set -e
 cd "$(dirname "$0")/.."
 # Added to the dialout group but not logged out and back in yet: run under that group for this time.

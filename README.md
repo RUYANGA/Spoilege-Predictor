@@ -89,7 +89,7 @@ The firmware also prints each one-minute record on the serial port. With the ESP
 into the laptop, run this in a second terminal next to the server:
 
 ```bash
-./scripts/read_serial.sh                 # Linux, default /dev/ttyUSB0
+./scripts/read_serial.sh                 # Linux: finds the port and the batch used last
 python manage.py read_serial --port COM3 # Windows
 ```
 

@@ -21,14 +21,15 @@ Other lines the ESP32 prints (status, errors) are shown as they come.
     python manage.py read_serial                          # finds the ESP32 by itself
     python manage.py read_serial --port /dev/ttyACM0
     python manage.py read_serial --port COM5
-    python manage.py read_serial --batch A --produce banana   # batch for the text blocks
-    python manage.py read_serial --verbose                    # show every line, e.g. raw weight
+    python manage.py read_serial --batch A --produce banana   # another batch than the last one used
+    python manage.py read_serial --quiet                      # only a short line now and then
 
 While it runs, type a command letter (t, c, n, p) and press Enter to send that command to the ESP32
 (tare, calibrate with 500 g, new batch, find pins). Close the Arduino Serial Monitor first: only
 one program can use the port at a time.
 """
 import collections
+import errno
 import json
 import os
 import re
@@ -63,6 +64,42 @@ ADC_MAX, ADC_VREF = 4095, 3.3   # to turn the printed gas voltage back into ADC 
 RAW_WINDOW = 5                  # median of the last 5 raw weights: one spike cannot move the weight
 
 
+SILENT_S = 20                   # the board prints every second, and needs up to ~12 s to start
+
+
+def choose_batch(code, produce, device_id):
+    """(batch code, produce) to save to. Without a code: the batch in storage whose readings are the
+    newest, else the batch stored last, else a new batch A."""
+    active = Batch.objects.filter(status=Batch.Status.ACTIVE)
+    if code:
+        batch = active.filter(code=code).first()
+    else:
+        last = Reading.objects.filter(batch__in=active, device__device_id=device_id).order_by("-ts").first()
+        batch = last.batch if last else active.order_by("-stored_at").first()
+    if batch:
+        return batch.code, batch.produce
+    return code or "A", produce or "tomato"
+
+
+def open_port(serial, port, baud):
+    """Open the port and restart the board, so every session begins with its start-up report.
+    The calibration is kept in the board's flash, so a restart loses nothing."""
+    conn = serial.Serial()
+    conn.port, conn.baudrate, conn.timeout = port, baud, 1
+    conn.dtr = conn.rts = False
+    conn.open()
+    reset_board(conn)
+    return conn
+
+
+def reset_board(conn):
+    """The same as pressing the RST button: RTS pulls the ESP32's reset pin low for a moment."""
+    conn.dtr = False
+    conn.rts = True
+    time.sleep(0.2)
+    conn.rts = False
+
+
 class Command(BaseCommand):
     help = "Read sensor records from the ESP32 over USB serial and store them."
 
@@ -70,11 +107,11 @@ class Command(BaseCommand):
         parser.add_argument("--port", default="auto",
                             help="Serial port, e.g. /dev/ttyUSB0 or COM3. Default: find the ESP32 automatically.")
         parser.add_argument("--baud", type=int, default=115200)
-        parser.add_argument("--batch", default="B", help="Batch code for text-block readings.")
-        parser.add_argument("--produce", default="tomato", choices=Produce.values)
+        parser.add_argument("--batch", help="Batch code to save to. Default: the batch in storage that was used last.")
+        parser.add_argument("--produce", choices=Produce.values, help="Only used when --batch is new. Default: tomato.")
         parser.add_argument("--device", default="box-01")
-        parser.add_argument("--verbose", action="store_true",
-                            help="Show every line the ESP32 prints, e.g. the raw weight while calibrating.")
+        parser.add_argument("--quiet", action="store_true", help="Show only a short line now and then.")
+        parser.add_argument("--verbose", action="store_true", help="Show every line the ESP32 prints (now the default).")
         parser.add_argument("--interval", type=int, default=0,
                             help="Seconds of text blocks averaged into one record "
                                  "(0 = save every block, about every 5 s).")
@@ -85,6 +122,8 @@ class Command(BaseCommand):
         except ImportError:
             raise CommandError("pyserial is missing. Run: pip install pyserial")
 
+        opts["verbose"] = opts["verbose"] or not opts["quiet"]
+        opts["batch"], opts["produce"] = choose_batch(opts["batch"], opts["produce"], opts["device"])
         self.opts = opts
         self.samples = {k: [] for k in TEXT_FIELDS}
         self.window_start = time.monotonic()
@@ -96,17 +135,23 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(
             f"Reading ESP32 on {port} at {opts['baud']} baud (Ctrl+C to stop). "
-            "Type t, c, n, p, b or l + Enter to send a command."
+            "Commands: b = buzzer test, m = mute alarm, p = find sensors (then Enter)."
+        ))
+        self.stdout.write(self.style.SUCCESS(
+            f"Saving to batch {opts['batch']} ({opts['produce']}). First readings in about 15 seconds."
         ))
         threading.Thread(target=self._forward_keyboard, daemon=True).start()
 
+        self.last_heard = time.monotonic()
         try:
             while True:
                 try:
                     raw = self.conn.readline()
-                except serial.SerialException as exc:
+                    self._check_silence(serial, raw)
+                except OSError as exc:      # SerialException is an OSError; a failing USB link raises plain ones
                     self.stdout.write(self.style.WARNING(f"Lost the port ({exc}), reconnecting..."))
                     self.conn, port = self._open(serial)
+                    self.last_heard = time.monotonic()
                     continue
                 for line in raw.decode("utf-8", errors="replace").split("\r"):
                     line = line.strip()
@@ -117,6 +162,21 @@ class Command(BaseCommand):
             self.stdout.write("\nStopped.")
         finally:
             self.conn.close()
+
+    def _check_silence(self, serial, raw):
+        """Reset a board that has stopped sending, and say so instead of showing nothing."""
+        now = time.monotonic()
+        if raw:
+            self.last_heard = now
+        elif now - self.last_heard >= SILENT_S:
+            self.last_heard = now
+            self.stdout.write(self.style.WARNING(
+                f"Nothing from the ESP32 for {SILENT_S} s: resetting it. If this repeats, the board is not starting: "
+                "unplug USB, disconnect the sensors' 3.3V wire, plug USB back in and press RST."))
+            try:
+                reset_board(self.conn)
+            except OSError as exc:      # unplugged meanwhile: handled like a lost port
+                raise serial.SerialException(str(exc))
 
     def _handle_line(self, line):
         if not line.startswith("{"):
@@ -249,17 +309,21 @@ class Command(BaseCommand):
             port = self._find_port()
             if port:
                 try:
-                    conn = serial.Serial(port, self.opts["baud"], timeout=1)
+                    conn = open_port(serial, port, self.opts["baud"])
                     if not first:
                         self.stdout.write(self.style.SUCCESS(f"Reconnected on {port}."))
                     return conn, port
-                except serial.SerialException as exc:
+                except OSError as exc:
                     if "Permission denied" in str(exc):
                         raise CommandError(
                             f"No permission to open {port}. Run once: sudo usermod -aG dialout $USER, "
                             "then log out and back in (or start the reader with: sg dialout -c ...)."
                         )
-                    reason = f"{port} is busy or gone ({exc}). Close the Arduino Serial Monitor if it is open."
+                    if exc.errno in (errno.EIO, errno.EPROTO):
+                        reason = (f"{port} is listed but the board does not answer over USB. Unplug the USB cable, wait 5 s "
+                                  "and plug it in again. If this repeats, try another data cable and another USB port.")
+                    else:
+                        reason = f"{port} is busy or gone ({exc}). Close the Arduino Serial Monitor if it is open."
             else:
                 reason = "No ESP32 found on USB. Plug it in (use a data cable, not a charge-only one)."
             if reason != waiting:          # say it once, not every 3 s
