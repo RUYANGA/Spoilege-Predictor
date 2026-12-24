@@ -224,6 +224,44 @@ class CrudTests(TestCase):
         self.assertIn("485.0,15.0,3.0,", rows[-1])
         self.assertEqual(self.client.get(reverse("monitor:dashboard")).status_code, 200)
 
+    # ---- lid alert ----
+    def lid(self, at, is_open, open_s=0):
+        """One frame, `at` seconds after the start."""
+        services.ingest_reading({"batch_id": "A", "device_id": "box-01", "open_s": open_s,
+                                 "ts": (self.now + timedelta(seconds=at)).isoformat(),
+                                 "sensors": {"box-01/dht22-t": 240, "box-01/dht22-h": 600, "box-01/mq135": 500,
+                                             "box-01/mc38": int(is_open)}})
+        return list(Alert.objects.filter(kind__startswith="lid_open").order_by("id").values_list("resolved", flat=True))
+
+    def live(self, **query):
+        return self.client.get(reverse("monitor:api_alerts_live"), query).json()
+
+    def test_lid_alert_after_30_seconds_once_per_opening(self):
+        self.assertEqual(self.lid(0, True, 29), [])
+        self.assertEqual([(a["title"], a["seconds"]) for a in self.live()["lids"]], [("Lid is open", 29)])   # shown at once
+        stale = Alert.objects.create(kind=f"lid_open:{self.box.pk}", title="T", message="M")   # from an earlier opening
+        self.assertEqual(self.live()["lids"][0]["title"], "Lid is open")   # not the old alert
+        stale.delete()
+        self.assertEqual(self.lid(1, True, 30), [False])
+        self.assertEqual(self.lid(3, True, 32), [False])
+        self.assertEqual([(a["title"], a["seconds"]) for a in self.live()["lids"]], [("Lid left open", 32)])
+        self.assertEqual(self.lid(5, True, 1), [False])             # the ESP32 restarted, lid still open
+        self.assertEqual(self.lid(40, True, 36), [False])
+        self.assertEqual(self.lid(42, False), [True])               # closed: resolved by itself
+        self.assertEqual(self.live()["lids"], [])
+        self.assertEqual(self.lid(80, True, 31), [True, False])     # opened again: a new alert
+        Alert.objects.update(resolved=True)
+        self.assertEqual(self.lid(82, True, 33), [True, True])      # resolved by hand: not repeated
+
+    def test_live_alerts_returns_only_new_ones(self):
+        old = Alert.objects.create(kind="x", title="Old", message="M")
+        self.assertEqual((self.live()["new"], self.live()["latest"]), ([], old.pk))
+        Alert.objects.create(kind="y", title="New", message="M")
+        self.assertEqual([a["title"] for a in self.live(after=old.pk)["new"]], ["New"])
+        self.assertEqual(self.live(after="bad")["new"], [])
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("monitor:api_alerts_live")).status_code, 401)
+
     def test_alert_email_shows_grams(self):
         from django.template.loader import render_to_string
         self.old.initial_weight_g, self.reading.weight_g = 500, 480

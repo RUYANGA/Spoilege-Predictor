@@ -225,3 +225,95 @@ const SP = (() => {
     });
   });
 })();
+
+/* ===================== live alerts, on every page =====================
+   Every second the server is asked for new alerts. Each one shows a pop-up, a beep and, once
+   allowed on the Alerts page, a desktop notification. An open lid is shown at once (silently)
+   with the seconds counting; it becomes an alert after 30 s and disappears when the lid closes. */
+(() => {
+  const box = document.getElementById("live-alerts");
+  if (!box) return;
+  const store = {   // per tab, so it survives moving between pages
+    get: (k, d) => { try { return JSON.parse(sessionStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+    set: (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
+  };
+  const shown = new Map();                                 // alert id -> pop-up
+  const remember = (key, id) => store.set(key, [...store.get(key, []), id].slice(-50));
+
+  let audio = null;                                        // browsers allow sound only after a click or key
+  const unlock = () => { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); };
+  ["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, unlock));
+  function beep() {
+    if (!audio || audio.state !== "running") return;
+    [0, 0.3, 0.6].forEach((t) => {
+      const osc = audio.createOscillator(), vol = audio.createGain();
+      osc.frequency.value = 880; vol.gain.value = 0.2;
+      osc.connect(vol).connect(audio.destination);
+      osc.start(audio.currentTime + t); osc.stop(audio.currentTime + t + 0.18);
+    });
+  }
+
+  function announce(a) {
+    if (a.quiet || store.get("alerts-announced", []).includes(a.id)) return;
+    remember("alerts-announced", a.id);
+    beep();
+    if (window.Notification && Notification.permission === "granted") {
+      try {
+        const n = new Notification(a.title, { body: a.message, tag: `alert-${a.id}` });   // same tag: one per alert, not per tab
+        n.onclick = () => { window.focus(); location.href = box.dataset.alertsPage; };
+      } catch (e) { /* some phones do not allow this */ }
+    }
+  }
+
+  function show(a) {
+    if (store.get("alerts-dismissed", []).includes(a.id)) return;
+    let el = shown.get(a.id);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = `toast ${a.level}`;
+      el.innerHTML = `<span class="toast-icon">${SP.ICONS[a.level] || SP.ICONS.info}</span>
+        <div class="toast-msg"><b>${SP.esc(a.title)}</b>${SP.esc(a.message)} <span class="num" data-seconds aria-live="off"></span></div>
+        <button type="button" class="toast-close" aria-label="Dismiss">&times;</button>`;
+      el.querySelector(".toast-close").addEventListener("click", () => { remember("alerts-dismissed", a.id); el.remove(); shown.delete(a.id); });
+      box.appendChild(el);
+      shown.set(a.id, el);
+    }
+    if (a.seconds !== undefined) {
+      el.dataset.lid = "1";
+      const s = a.seconds;
+      el.querySelector("[data-seconds]").textContent = `Open for ${s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}.`;
+    }
+  }
+
+  let busy = false;
+  async function check() {
+    if (busy) return;
+    busy = true;
+    try {
+      const after = store.get("alerts-after", null);
+      const res = await fetch(box.dataset.url + (after === null ? "" : `?after=${after}`), { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      store.set("alerts-after", data.latest);
+      [...data.lids, ...data.new].forEach((a) => { announce(a); show(a); });
+      const open = data.lids.map((a) => a.id);
+      const dismissed = store.get("alerts-dismissed", []);      // "Lid is open" comes back at the next opening
+      const keep = dismissed.filter((id) => typeof id === "number" || open.includes(id));
+      if (keep.length !== dismissed.length) store.set("alerts-dismissed", keep);
+      shown.forEach((el, id) => { if (el.dataset.lid && !open.includes(id)) { el.remove(); shown.delete(id); } });
+    } catch (e) { /* server restarting: try again in a second */ } finally { busy = false; }
+  }
+
+  /* A worker keeps the one-second rhythm while the tab is in the background (page timers slow down there). */
+  check();
+  try {
+    const url = URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 1000)"], { type: "text/javascript" }));
+    new Worker(url).onmessage = check;
+  } catch (e) { setInterval(check, 1000); }
+
+  const btn = document.getElementById("notify-on");
+  if (btn && window.Notification && window.isSecureContext && Notification.permission === "default") {
+    btn.hidden = false;
+    btn.addEventListener("click", async () => { btn.hidden = (await Notification.requestPermission()) !== "default"; });
+  }
+})();

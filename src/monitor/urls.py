@@ -30,6 +30,7 @@ urlpatterns = [
     # JSON API
     path("api/readings/", views.api_readings, name="api_readings"),
     path("api/status/", views.api_status, name="api_status"),
+    path("api/alerts/live/", views.api_alerts_live, name="api_alerts_live"),
     path("api/overview/", views.api_overview_series, name="api_overview"),
     path("api/batches/<int:pk>/series/", views.api_batch_series, name="api_batch_series"),
 ]

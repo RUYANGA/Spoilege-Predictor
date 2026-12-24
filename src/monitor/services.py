@@ -202,16 +202,38 @@ def _raise_alert(batch, kind, level, title, message, now):
         notify_new_alert(alert)
 
 
+LID_REPEAT = timedelta(minutes=10)   # an ESP32 restart while the lid stays open must not send a second alert
+
+
+def _lid_alert(reading, box):
+    """One alert per opening: sent once the lid has been open for LEFT_OPEN_S, resolved when it closes."""
+    from .sensors import LEFT_OPEN_S
+    kind, now = f"lid_open:{reading.device_id}", reading.ts
+    waiting = Alert.objects.filter(kind=kind, resolved=False)
+    if reading.door_open is False:
+        waiting.update(resolved=True, resolved_at=now)
+    if reading.door_class != "Left open":
+        return
+    message = f"{box}: the lid has been open for more than {LEFT_OPEN_S} seconds. Please close it."
+    if reading.door_open is None:        # sender without a live lid state: no way to tell openings apart
+        _raise_alert(None, kind, Alert.Level.WARNING, "Lid left open", message, now)
+        return
+    opened_at = now - timedelta(seconds=reading.open_seconds)
+    if Alert.objects.filter(kind=kind, created_at__gte=opened_at).exists() \
+            or waiting.filter(created_at__gte=now - LID_REPEAT).exists():
+        return
+    waiting.update(resolved=True, resolved_at=now)      # left over from an earlier opening
+    _raise_alert(None, kind, Alert.Level.WARNING, "Lid left open", message, now)
+
+
 def evaluate_alerts(batch, reading, result=None):
     result = result or predict(batch, reading)
     now = reading.ts
     tag = f"Batch {batch.code}"
     # Lid problems belong to the whole box, not one batch, so they are raised once per box.
     box = f"{reading.device}" if reading.device_id else "Storage box"
-    if reading.door_class == "Left open":
-        _raise_alert(None, f"lid_open:{reading.device_id}", Alert.Level.WARNING, "Lid left open",
-                     f"{box}: the lid has been open for more than 5 minutes.", now)
-    elif reading.door_class == "Opened often":
+    _lid_alert(reading, box)
+    if reading.door_class == "Opened often":
         _raise_alert(None, f"opened_often:{reading.device_id}", Alert.Level.INFO, "Opened often",
                      f"{box}: more than {OPENINGS_PER_HOUR} openings in the last hour. Keep the lid closed.", now)
     if result and result["state"] == "spoiling":
@@ -278,6 +300,7 @@ def ingest_reading(payload, ip=None):
         openings=int(payload.get("openings") or 0),
         open_seconds=int(payload.get("open_seconds") or 0),
         door_class=payload.get("door_class") or "Closed",
+        door_open=payload.get("door_open"),
     )
     result = predict(batch, reading)
     evaluate_alerts(batch, reading, result)

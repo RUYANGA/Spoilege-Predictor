@@ -31,7 +31,7 @@ ADC_MAX = 4095          # ESP32 ADC, 12 bits
 ADC_VREF = 3.3          # V at full scale (11 dB attenuation)
 GAS_VCC = 3.3           # MQ-135 supplied from 3.3 V, no divider
 GAS_RL_KOHM = 10.0      # MQ-135 load resistor (cancels out in R0 / Rs)
-LEFT_OPEN_S = 5 * 60    # lid open this long = "Left open"
+LEFT_OPEN_S = 30        # lid open this many seconds = "Left open", and an alert is sent
 MAX_OPENINGS_PER_FRAME = 5   # more than this between two frames is electrical noise, not a person
 OPENINGS_PER_HOUR = 5   # more than this in an hour = "Opened often"
 R0_NOTE = "gas_r0_kohm="
@@ -239,15 +239,13 @@ def ingest_frame(frame, ip=None):
         "weight_loss_pct": round(loss, 2) if loss is not None else None,
         "openings": openings,
         "open_seconds": int(_num(frame.get("open_s")) or 0),
+        "door_open": None if door is None else bool(door),
         "door_class": door_class(device, door, _num(frame.get("open_s")) or 0, openings),
         "ts": frame.get("ts"),
         # W0 comes from the board (n) or from "Set starting weight" on the Sensors page
         "auto_w0": bool(hx and hx[4].get("by") == "board") or w0 > 0,
     }
     reading, result = ingest_reading(payload, ip)
-    if door is not None:
-        reading.door_open = bool(door)
-        reading.save(update_fields=["door_open"])
     Measurement.objects.bulk_create([
         Measurement(reading=reading, sensor=s, raw=raw, value=value, calibrated=calibrated, detail=detail)
         for s, raw, value, calibrated, detail in rows

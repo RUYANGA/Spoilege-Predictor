@@ -342,6 +342,13 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--brand); cu
 .toast-close:hover { color: var(--text); background: var(--surface-2); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
 
+/* live alerts: stay on screen until dismissed, or until the lid is closed */
+.live-alerts { top: auto; bottom: 18px; z-index: 70; }
+.live-alerts .toast.critical { border-left-color: var(--spoil); background: var(--spoil-bg); }
+.live-alerts .toast.warning { background: var(--ripe-bg); }
+.live-alerts .toast.critical .toast-icon { color: var(--spoil); } .live-alerts .toast.warning .toast-icon { color: var(--ripe); }
+.live-alerts .toast-msg b { display: block; font-size: 14.5px; }
+
 /* confirm dialog */
 .modal { border: 0; padding: 0; border-radius: 16px; width: min(440px, calc(100vw - 32px)); box-shadow: 0 24px 60px rgba(16, 34, 25, .25); }
 .modal::backdrop { background: rgba(15, 34, 25, .45); backdrop-filter: blur(2px); }

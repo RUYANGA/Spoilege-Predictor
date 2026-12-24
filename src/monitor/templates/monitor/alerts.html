@@ -4,6 +4,7 @@
 {% block subtitle %}Spoilage, storage and handling problems detected by the rules{% endblock %}
 {% block actions %}
   {% include "monitor/_live.html" %}
+  <button type="button" class="btn" id="notify-on" hidden>Turn on desktop alerts</button>
   <span data-live id="alerts-actions" style="display:inline-flex;gap:8px">{% if counts.open %}
   <form method="post" action="{% url 'monitor:alert_resolve' 0 %}">{% csrf_token %}
     <button class="btn" data-confirm="All {{ counts.open }} open alerts will be marked as resolved." data-confirm-title="Resolve all alerts?" data-confirm-ok="Resolve all">Resolve all</button>

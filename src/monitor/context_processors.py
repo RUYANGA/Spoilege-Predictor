@@ -1,7 +1,7 @@
 from .models import Alert
 
 
-ASSET_VERSION = "18"  # bump when CSS/JS change so browsers fetch the new files
+ASSET_VERSION = "20"  # bump when CSS/JS change so browsers fetch the new files
 
 
 def sidebar(request):
