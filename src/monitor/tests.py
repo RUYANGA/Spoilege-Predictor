@@ -238,12 +238,13 @@ class CrudTests(TestCase):
 
     def test_lid_alert_after_30_seconds_once_per_opening(self):
         self.assertEqual(self.lid(0, True, 29), [])
+        self.assertEqual([(a["title"], a["seconds"]) for a in self.live()["lids"]], [("Lid is open", 29)])   # shown at once
         stale = Alert.objects.create(kind=f"lid_open:{self.box.pk}", title="T", message="M")   # from an earlier opening
-        self.assertEqual(self.live()["lids"], [])                   # not shown before the 30 s are over
+        self.assertEqual(self.live()["lids"][0]["title"], "Lid is open")   # not the old alert
         stale.delete()
         self.assertEqual(self.lid(1, True, 30), [False])
         self.assertEqual(self.lid(3, True, 32), [False])
-        self.assertEqual([a["seconds"] for a in self.live()["lids"]], [32])
+        self.assertEqual([(a["title"], a["seconds"]) for a in self.live()["lids"]], [("Lid left open", 32)])
         self.assertEqual(self.lid(5, True, 1), [False])             # the ESP32 restarted, lid still open
         self.assertEqual(self.lid(40, True, 36), [False])
         self.assertEqual(self.lid(42, False), [True])               # closed: resolved by itself

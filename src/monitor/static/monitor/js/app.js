@@ -228,8 +228,8 @@ const SP = (() => {
 
 /* ===================== live alerts, on every page =====================
    Every second the server is asked for new alerts. Each one shows a pop-up, a beep and, once
-   allowed on the Alerts page, a desktop notification. The lid pop-up counts the seconds and
-   disappears when the lid closes. */
+   allowed on the Alerts page, a desktop notification. An open lid is shown at once (silently)
+   with the seconds counting; it becomes an alert after 30 s and disappears when the lid closes. */
 (() => {
   const box = document.getElementById("live-alerts");
   if (!box) return;
@@ -254,7 +254,7 @@ const SP = (() => {
   }
 
   function announce(a) {
-    if (store.get("alerts-announced", []).includes(a.id)) return;
+    if (a.quiet || store.get("alerts-announced", []).includes(a.id)) return;
     remember("alerts-announced", a.id);
     beep();
     if (window.Notification && Notification.permission === "granted") {
@@ -297,6 +297,9 @@ const SP = (() => {
       store.set("alerts-after", data.latest);
       [...data.lids, ...data.new].forEach((a) => { announce(a); show(a); });
       const open = data.lids.map((a) => a.id);
+      const dismissed = store.get("alerts-dismissed", []);      // "Lid is open" comes back at the next opening
+      const keep = dismissed.filter((id) => typeof id === "number" || open.includes(id));
+      if (keep.length !== dismissed.length) store.set("alerts-dismissed", keep);
       shown.forEach((el, id) => { if (el.dataset.lid && !open.includes(id)) { el.remove(); shown.delete(id); } });
     } catch (e) { /* server restarting: try again in a second */ } finally { busy = false; }
   }

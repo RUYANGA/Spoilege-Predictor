@@ -279,7 +279,7 @@ def api_status(request):
 
 @require_GET
 def api_alerts_live(request):
-    """Asked every second by every open page: alerts newer than ?after=<id>, and lids that are open too long."""
+    """Asked every second by every open page: alerts newer than ?after=<id>, and every lid that is open now."""
     newest = Alert.objects.order_by("-id").values_list("id", flat=True).first() or 0
     try:
         after = int(request.GET.get("after", newest))
@@ -287,10 +287,15 @@ def api_alerts_live(request):
         after = newest
     unresolved = Alert.objects.filter(resolved=False).select_related("batch")
     lids = []
-    for alert in unresolved.filter(kind__startswith="lid_open:"):
-        latest = Reading.objects.filter(device_id=alert.kind.split(":")[1]).order_by("-ts").first()
-        if latest and latest.door_open and latest.door_class == "Left open" and timezone.now() - latest.ts < BATCH_ONLINE:
-            lids.append({**_alert_dict(alert), "seconds": latest.open_seconds})
+    for device in Device.objects.all():
+        latest = Reading.objects.filter(device=device).order_by("-ts").first()
+        if not (latest and latest.door_open and timezone.now() - latest.ts < BATCH_ONLINE):
+            continue
+        alert = unresolved.filter(kind=f"lid_open:{device.pk}").first() if latest.door_class == "Left open" else None
+        lid = _alert_dict(alert) if alert else {   # just opened: shown at once, without sound
+            "id": f"open-{device.pk}", "level": "info", "title": "Lid is open", "quiet": True,
+            "message": f"{device}: close it within {sensor_lib.LEFT_OPEN_S} seconds."}
+        lids.append({**lid, "seconds": latest.open_seconds})
     new = unresolved.filter(id__gt=after).exclude(kind__startswith="lid_open:").order_by("id")[:5]
     return JsonResponse({"latest": newest, "new": [_alert_dict(a) for a in new], "lids": lids})
 
