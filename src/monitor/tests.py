@@ -120,6 +120,18 @@ class CrudTests(TestCase):
         self.assertEqual((Reading.objects.count(), Measurement.objects.count(), Sensor.objects.count()), (1, 1, 1))
 
     # ---- readings ----
+    def test_reading_statistics_follow_the_filter(self):
+        other = self.batch("B")
+        for temp, lid in ((20, True), (30, False)):
+            r = self.read(other)
+            Reading.objects.filter(pk=r.pk).update(temp_c=temp, door_open=lid)
+        page = lambda q="": self.client.get(reverse("monitor:readings") + q)
+        s = page(f"?batch={other.pk}").context["stats"]
+        self.assertEqual((s["n"], s["temp_avg"], s["temp_min"], s["temp_max"], s["lid_open"], s["lid_pct"]), (2, 25, 20, 30, 1, 50))
+        self.assertEqual((page().context["stats"]["n"], page().context["stats"]["lid_known"]), (3, 2))
+        self.assertContains(page(), "Avg. temperature")
+        self.assertNotContains(page("?start=2001-01-01T00:00&end=2001-01-02T00:00"), "Avg. temperature")
+
     def test_filter_move_and_delete_readings(self):
         other = self.batch("B")
         r2 = self.read(other, hours=1)

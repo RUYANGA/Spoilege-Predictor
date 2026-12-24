@@ -9,6 +9,34 @@
 {% endblock %}
 
 {% block content %}
+{% if stats.n %}
+<section class="kpis" aria-label="Statistics">
+  <div class="card kpi">
+    <div class="kpi-top">Readings <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/></svg></span></div>
+    <div class="kpi-value">{{ stats.n|intcomma }}</div><div class="kpi-foot">{% if filtered %}Match the filter{% else %}All saved records{% endif %}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Today <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span></div>
+    <div class="kpi-value">{{ stats.today|intcomma }}</div><div class="kpi-foot">Last: {{ stats.last|date:"d M, H:i:s" }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Avg. temperature <span class="kpi-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 14.8V4a2 2 0 10-4 0v10.8a4 4 0 104 0z"/></svg></span></div>
+    <div class="kpi-value">{{ stats.temp_avg|floatformat:1 }}<small>°C</small></div><div class="kpi-foot">Min {{ stats.temp_min|floatformat:1 }} · Max {{ stats.temp_max|floatformat:1 }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Avg. humidity <span class="kpi-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7l5.7 5.6a8 8 0 11-11.4 0z"/></svg></span></div>
+    <div class="kpi-value">{{ stats.hum_avg|floatformat:1 }}<small>%</small></div><div class="kpi-foot">Min {{ stats.hum_min|floatformat:1 }} · Max {{ stats.hum_max|floatformat:1 }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Avg. gas index <span class="kpi-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h11a3 3 0 10-3-3M3 12h15a3 3 0 11-3 3M3 16h8a3 3 0 11-3 3"/></svg></span></div>
+    <div class="kpi-value">{{ stats.gas_avg|floatformat:2 }}</div><div class="kpi-foot">Min {{ stats.gas_min|floatformat:2 }} · Max {{ stats.gas_max|floatformat:2 }}</div>
+  </div>
+  <div class="card kpi">
+    <div class="kpi-top">Lid open <span class="kpi-icon warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/></svg></span></div>
+    <div class="kpi-value">{% if stats.lid_known %}{{ stats.lid_open|intcomma }}{% else %}—{% endif %}</div><div class="kpi-foot">{% if stats.lid_known %}readings · {{ stats.lid_pct|floatformat:0 }} % of {{ stats.lid_known|intcomma }}{% else %}No lid data{% endif %}</div>
+  </div>
+</section>
+{% endif %}
 <section class="card" data-bulk>
   <div class="toolbar">
     <form method="get" class="filters">
