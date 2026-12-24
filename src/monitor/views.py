@@ -277,6 +277,24 @@ def api_status(request):
     })
 
 
+@require_GET
+def api_alerts_live(request):
+    """Asked every second by every open page: alerts newer than ?after=<id>, and lids that are open too long."""
+    newest = Alert.objects.order_by("-id").values_list("id", flat=True).first() or 0
+    try:
+        after = int(request.GET.get("after", newest))
+    except ValueError:
+        after = newest
+    unresolved = Alert.objects.filter(resolved=False).select_related("batch")
+    lids = []
+    for alert in unresolved.filter(kind__startswith="lid_open:"):
+        latest = Reading.objects.filter(device_id=alert.kind.split(":")[1]).order_by("-ts").first()
+        if latest and latest.door_open and latest.door_class == "Left open" and timezone.now() - latest.ts < BATCH_ONLINE:
+            lids.append({**_alert_dict(alert), "seconds": latest.open_seconds})
+    new = unresolved.filter(id__gt=after).exclude(kind__startswith="lid_open:").order_by("id")[:5]
+    return JsonResponse({"latest": newest, "new": [_alert_dict(a) for a in new], "lids": lids})
+
+
 # ---------------- live system check (dashboard "System status") ----------------
 LIVE_S, DELAYED_S = 10, 180          # newer than 10 s = live, up to 3 min = delayed, older = offline
 SENSOR_ORDER = ["dht22-t", "dht22-h", "mq135", "hx711", "mc38"]

@@ -94,6 +94,7 @@
   </main>
 </div>
 {% include "monitor/_toasts.html" %}
+<div class="toasts live-alerts" id="live-alerts" role="alert" data-url="{% url 'monitor:api_alerts_live' %}" data-alerts-page="{% url 'monitor:alerts' %}"></div>
 {% include "monitor/_confirm.html" %}
 <script src="{% static 'monitor/js/app.js' %}?v={{ asset_v }}"></script>
 {% block scripts %}{% endblock %}

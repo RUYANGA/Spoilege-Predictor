@@ -83,7 +83,7 @@ a divider, MQ-135 load resistor RL = 10 kΩ.
 | Humidity | Dry < 60 % ≤ Normal ≤ 85 % < Humid |
 | Gas index | Fresh < 1.3 ≤ Ripening ≤ 2.0 < Spoiling |
 | Weight loss | Low < 2 % ≤ Medium ≤ 5 % < High |
-| Lid | Closed; Opened often (> 5 openings per hour); Left open (> 5 min) |
+| Lid | Closed; Opened often (> 5 openings per hour); Left open (30 s or more, sends an alert) |
 
 The server keeps the **raw value, the converted value, the calibrated value and the intermediate steps**
 (for the MQ-135: volts, Rs and R0) for every measurement. This makes every conversion traceable.
@@ -178,7 +178,7 @@ To make the data meaningful, each sensor's environment is changed during collect
 | 4. Humid | 30 min | Damp cloth or bowl of warm water in the box | Humidity ↑ towards > 85 % |
 | 5. Gas | 45 min | Ripe or overripe banana, or a drop of alcohol on cotton, near the MQ-135 | Gas index ↑ (Ripening → Spoiling) |
 | 6. Weight | 30 min | Add and remove known masses; remove a piece of produce | Weight steps, weight-loss % changes |
-| 7. Lid | 15 min | Open and close the lid several times; leave it open > 5 min once | Lid series 0/1, "Opened often", "Left open" |
+| 7. Lid | 15 min | Open and close the lid several times; leave it open > 30 s once | Lid series 0/1, "Opened often", "Left open" |
 | 8. Recovery | rest | Back to room conditions, box closed | Values return towards the baseline |
 
 Record the start time of each phase. On the graph, each phase can then be zoomed into and explained.

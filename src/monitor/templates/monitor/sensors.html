@@ -118,7 +118,7 @@
         <span>raw = mean of 20 ADC samples (12 bit). R0 = Rs in clean air when the batch starts (<code>n</code>), so fresh = 1.0, ripening ≥ 1.3, spoiling &gt; 2.0.</span></div>
       <div class="formula"><b>Weight · HX711 + load cell</b><code>W [g] = (raw − tare) / scale</code><code>scale = (raw₅₀₀ − tare) / 500 g</code><code>weight loss [%] = (W0 − W) / W0 × 100</code>
         <span>tare = raw with the empty tray (<code>t</code>), raw₅₀₀ = raw with the 500 g reference (<code>c</code>), W0 = weight when the batch starts (<code>n</code>).</span></div>
-      <div class="formula"><b>Lid · MC-38</b><code>open = raw (1 = magnet away)</code><span>Pull-up input: closed = 0, open = 1. "Left open" after 5 min, "Opened often" above 5 openings per hour.</span></div>
+      <div class="formula"><b>Lid · MC-38</b><code>open = raw (1 = magnet away)</code><span>Pull-up input: closed = 0, open = 1. "Left open" after 30 s, "Opened often" above 5 openings per hour.</span></div>
       <div class="formula"><b>Reference correction (all sensors)</b><code>calibrated = gain × converted + offset</code>
         <span>One point: gain = 1, offset = reference − reading. Two points: gain = (ref₂ − ref₁) / (read₂ − read₁), offset = ref₁ − gain × read₁.</span></div>
     </div>
