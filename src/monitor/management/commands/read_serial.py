@@ -29,6 +29,7 @@ While it runs, type a command letter (t, c, n, p) and press Enter to send that c
 one program can use the port at a time.
 """
 import collections
+import errno
 import json
 import os
 import re
@@ -147,7 +148,7 @@ class Command(BaseCommand):
                 try:
                     raw = self.conn.readline()
                     self._check_silence(serial, raw)
-                except serial.SerialException as exc:
+                except OSError as exc:      # SerialException is an OSError; a failing USB link raises plain ones
                     self.stdout.write(self.style.WARNING(f"Lost the port ({exc}), reconnecting..."))
                     self.conn, port = self._open(serial)
                     self.last_heard = time.monotonic()
@@ -312,13 +313,17 @@ class Command(BaseCommand):
                     if not first:
                         self.stdout.write(self.style.SUCCESS(f"Reconnected on {port}."))
                     return conn, port
-                except serial.SerialException as exc:
+                except OSError as exc:
                     if "Permission denied" in str(exc):
                         raise CommandError(
                             f"No permission to open {port}. Run once: sudo usermod -aG dialout $USER, "
                             "then log out and back in (or start the reader with: sg dialout -c ...)."
                         )
-                    reason = f"{port} is busy or gone ({exc}). Close the Arduino Serial Monitor if it is open."
+                    if exc.errno in (errno.EIO, errno.EPROTO):
+                        reason = (f"{port} is listed but the board does not answer over USB. Unplug the USB cable, wait 5 s "
+                                  "and plug it in again. If this repeats, try another data cable and another USB port.")
+                    else:
+                        reason = f"{port} is busy or gone ({exc}). Close the Arduino Serial Monitor if it is open."
             else:
                 reason = "No ESP32 found on USB. Plug it in (use a data cable, not a charge-only one)."
             if reason != waiting:          # say it once, not every 3 s

@@ -306,6 +306,17 @@ class UsbReaderTests(SimpleTestCase):
         self.assertLess(port.log.index(("rts", False)), opened)
         self.assertEqual(port.log[opened + 1:], [("dtr", False), ("rts", True), ("rts", False)])
 
+    def test_failing_usb_link_waits_instead_of_crashing(self):
+        cmd = read_serial.Command(stdout=io.StringIO())
+        cmd.opts = {"port": "/dev/x", "baud": 115200}
+        serial = SimpleNamespace(SerialException=type("SerialException", (IOError,), {}))
+        failures = [OSError(71, "Protocol error"), serial.SerialException(5, "could not open port"), "conn"]
+        with mock.patch.object(read_serial, "open_port", side_effect=failures), mock.patch.object(read_serial.time, "sleep"):
+            self.assertEqual(cmd._open(serial), ("conn", "/dev/x"))
+        out = cmd.stdout.getvalue()
+        self.assertEqual(out.count("does not answer over USB"), 1)      # said once
+        self.assertIn("Reconnected on /dev/x", out)
+
     def test_silent_board_is_reset_once_per_period(self):
         cmd = read_serial.Command(stdout=io.StringIO())
         cmd.conn, cmd.last_heard = self.Port(), 0
